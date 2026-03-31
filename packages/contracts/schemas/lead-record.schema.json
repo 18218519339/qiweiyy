@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LeadRecord",
+  "type": "object",
+  "required": [
+    "lead_id",
+    "source_message_id",
+    "status",
+    "assigned_to",
+    "priority",
+    "category_code",
+    "summary",
+    "next_follow_up_at"
+  ],
+  "properties": {
+    "lead_id": { "type": "string" },
+    "source_message_id": { "type": "string" },
+    "status": { "type": "string" },
+    "assigned_to": { "type": ["string", "null"] },
+    "priority": { "type": "string" },
+    "category_code": { "type": "string" },
+    "summary": { "type": "string" },
+    "next_follow_up_at": { "type": ["string", "null"], "format": "date-time" }
+  }
+}

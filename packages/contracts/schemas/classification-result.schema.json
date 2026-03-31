@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ClassificationResult",
+  "type": "object",
+  "required": [
+    "customer_type",
+    "category_code",
+    "urgency_level",
+    "completeness_score",
+    "confidence_score",
+    "risk_flags",
+    "structured_specs"
+  ],
+  "properties": {
+    "customer_type": { "type": "string" },
+    "category_code": { "type": "string" },
+    "urgency_level": { "type": "string" },
+    "completeness_score": { "type": "integer" },
+    "confidence_score": { "type": "number" },
+    "risk_flags": { "type": "array", "items": { "type": "string" } },
+    "structured_specs": { "type": "object" }
+  }
+}

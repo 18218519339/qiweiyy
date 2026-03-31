@@ -1,0 +1,13 @@
+{
+  "source": "mock-webhook",
+  "source_message_id": "msg-001",
+  "sender_id": "sender-001",
+  "sender_name": "测试供应商",
+  "chat_id": "chat-001",
+  "chat_type": "customer_group",
+  "content": "我要报价 服务器CPU 8380 200颗",
+  "sent_at": "2026-03-30T10:00:00Z",
+  "raw_payload": {
+    "text": "我要报价 服务器CPU 8380 200颗"
+  }
+}

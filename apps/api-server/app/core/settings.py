@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Literal
+
+
+@dataclass(slots=True)
+class Settings:
+    app_name: str = "project-foundation-api"
+    api_prefix: str = "/api/v1"
+    environment: str = "development"
+    database_url: str = "postgresql://postgres:postgres@localhost:5432/project_foundation"
+    redis_url: str = "redis://localhost:6379/0"
+    im_gateway_mode: Literal["mock", "openclaw_live"] = "mock"
+    openclaw_enabled: bool = False
+    openclaw_shared_secret: str = ""
+    openclaw_base_url: str = ""
+    openclaw_outbound_enabled: bool = False
+    openclaw_request_timeout_seconds: float = 5.0
+
+    @property
+    def use_mock_adapters(self) -> bool:
+        return self.im_gateway_mode == "mock"
+
+
+def get_settings() -> Settings:
+    return Settings(
+        app_name=os.getenv("APP_NAME", "project-foundation-api"),
+        api_prefix=os.getenv("API_PREFIX", "/api/v1"),
+        environment=os.getenv("ENVIRONMENT", "development"),
+        database_url=os.getenv(
+            "DATABASE_URL",
+            "postgresql://postgres:postgres@localhost:5432/project_foundation",
+        ),
+        redis_url=os.getenv("REDIS_URL", "redis://localhost:6379/0"),
+        im_gateway_mode=(
+            "mock"
+            if os.getenv("IM_GATEWAY_MODE") is None
+            and os.getenv("USE_MOCK_ADAPTERS", "true").lower() == "true"
+            else os.getenv("IM_GATEWAY_MODE", "openclaw_live").lower()
+        ),
+        openclaw_enabled=os.getenv("OPENCLAW_ENABLED", "false").lower() == "true",
+        openclaw_shared_secret=os.getenv("OPENCLAW_SHARED_SECRET", ""),
+        openclaw_base_url=os.getenv("OPENCLAW_BASE_URL", "").rstrip("/"),
+        openclaw_outbound_enabled=os.getenv("OPENCLAW_OUTBOUND_ENABLED", "false").lower() == "true",
+        openclaw_request_timeout_seconds=float(os.getenv("OPENCLAW_REQUEST_TIMEOUT_SECONDS", "5.0")),
+    )
