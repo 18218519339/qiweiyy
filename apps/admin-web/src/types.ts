@@ -125,3 +125,13 @@ export type BotOpsOverview = {
   pending_welcome_tasks: number;
   sent_broadcasts: number;
 };
+
+export type SystemConfigItem = {
+  environment: string;
+  api_prefix: string;
+  use_mock_adapters: boolean;
+  im_gateway_mode: string;
+  openclaw_enabled: boolean;
+  openclaw_base_url: string;
+  openclaw_outbound_enabled: boolean;
+};

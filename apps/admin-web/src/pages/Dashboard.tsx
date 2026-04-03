@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Card, Col, Layout, message, Row, Space, Statistic, Tabs, Tag, Typography } from "antd";
+import { Card, Col, Layout, List, message, Row, Space, Statistic, Tabs, Tag, Typography } from "antd";
 import BotOpsWorkbench from "../components/BotOpsWorkbench";
 import LeadBoard from "../components/LeadBoard";
 import MatchWorkbench from "../components/MatchWorkbench";
@@ -16,6 +16,7 @@ import {
   fetchLeadMatches,
   fetchLeads,
   fetchSuppliers,
+  fetchSystemConfig,
   fetchWelcomeTasks,
   reviewLead,
   runDueScheduler,
@@ -32,6 +33,7 @@ import type {
   LeadItem,
   MatchItem,
   SupplierItem,
+  SystemConfigItem,
   WelcomeTaskItem,
 } from "../types";
 
@@ -56,6 +58,22 @@ const initialBotOps: BotOpsOverview = {
   sent_broadcasts: 0,
 };
 
+const initialSystemConfig: SystemConfigItem = {
+  environment: "development",
+  api_prefix: "/api/v1",
+  use_mock_adapters: true,
+  im_gateway_mode: "mock",
+  openclaw_enabled: false,
+  openclaw_base_url: "",
+  openclaw_outbound_enabled: false,
+};
+
+const scrollPanelStyle = {
+  maxHeight: "min(42vh, 360px)",
+  overflowY: "auto" as const,
+  paddingRight: 8,
+};
+
 export default function Dashboard() {
   const [health, setHealth] = useState("loading");
   const [leads, setLeads] = useState<LeadItem[]>([]);
@@ -69,7 +87,9 @@ export default function Dashboard() {
   const [welcomeTasks, setWelcomeTasks] = useState<WelcomeTaskItem[]>([]);
   const [broadcasts, setBroadcasts] = useState<BroadcastTaskItem[]>([]);
   const [botOpsOverview, setBotOpsOverview] = useState<BotOpsOverview>(initialBotOps);
+  const [systemConfig, setSystemConfig] = useState<SystemConfigItem>(initialSystemConfig);
   const [messageApi, contextHolder] = message.useMessage();
+  const recentEvents = [...events].sort((left, right) => right.created_at.localeCompare(left.created_at)).slice(0, 8);
 
   async function loadDashboard() {
     const [
@@ -83,6 +103,7 @@ export default function Dashboard() {
       welcomeData,
       broadcastData,
       botOpsData,
+      systemConfigData,
     ] = await Promise.all([
       fetchHealth(),
       fetchLeads(),
@@ -94,7 +115,9 @@ export default function Dashboard() {
       fetchWelcomeTasks(),
       fetchBroadcastTasks(),
       fetchBotOpsOverview(),
+      fetchSystemConfig(),
     ]);
+
     setHealth(healthData.status);
     setLeads(leadsData.items);
     setEvents(eventsData.items);
@@ -105,6 +128,8 @@ export default function Dashboard() {
     setWelcomeTasks(welcomeData.items);
     setBroadcasts(broadcastData.items);
     setBotOpsOverview(botOpsData);
+    setSystemConfig(systemConfigData);
+
     if (selectedLead) {
       const refreshedLead = leadsData.items.find((item) => item.lead_id === selectedLead.lead_id) ?? null;
       setSelectedLead(refreshedLead);
@@ -122,34 +147,49 @@ export default function Dashboard() {
   }
 
   async function handleQuickAdvance(lead: LeadItem) {
-    const nextStatus = lead.status === "pending_assignment" ? "assigned" : lead.status === "assigned" ? "quoting" : "negotiating";
-    await updateLeadStatus(lead.lead_id, { status: nextStatus, assigned_to: lead.assigned_to ?? "sales_triage_001" });
+    const nextStatus =
+      lead.status === "pending_assignment"
+        ? "assigned"
+        : lead.status === "assigned"
+          ? "quoting"
+          : "negotiating";
+
+    await updateLeadStatus(lead.lead_id, {
+      status: nextStatus,
+      assigned_to: lead.assigned_to ?? "sales_triage_001",
+    });
+
     await loadDashboard();
     if (selectedLead?.lead_id === lead.lead_id) {
       await openMatches({ ...lead, status: nextStatus });
     }
-    void messageApi.success(`线索 ${lead.lead_id} 已推进到 ${formatLeadStatus(nextStatus)}`);
+
+    void messageApi.success(`线索 ${lead.lead_id} 已推进到 ${formatLeadStatus(nextStatus)}。`);
   }
 
   async function handleReviewSubmit(
     lead: LeadItem,
     values: { assigned_to: string; category_code: string; priority: "A" | "B" | "C"; review_reason: string },
   ) {
-    await reviewLead(lead.lead_id, { ...values, status: "assigned", tags: [`category:${values.category_code}`, `priority:${values.priority}`] });
+    await reviewLead(lead.lead_id, {
+      ...values,
+      status: "assigned",
+      tags: [`category:${values.category_code}`, `priority:${values.priority}`],
+    });
     await loadDashboard();
-    void messageApi.success(`线索 ${lead.lead_id} 已完成复核`);
+    void messageApi.success(`线索 ${lead.lead_id} 已完成复核。`);
   }
 
   async function handleCreateBroadcast(payload: { lead_id: string; group_id: string }) {
     await createBroadcastTask(payload);
     await loadDashboard();
-    void messageApi.success("Markdown 播报已创建");
+    void messageApi.success("播报任务已创建。");
   }
 
   async function handleRunScheduler() {
     const result = await runDueScheduler(new Date().toISOString());
     await loadDashboard();
-    void messageApi.success(`已执行 ${result.triggered_count} 个到期任务`);
+    void messageApi.success(`已执行 ${result.triggered_count} 个到期任务。`);
   }
 
   return (
@@ -157,7 +197,7 @@ export default function Dashboard() {
       {contextHolder}
       <Header style={{ background: "#101828", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <Typography.Title level={3} style={{ color: "#fff", margin: 0 }}>
-          内存条贸易跨平台智能匹配工作台
+          线索与机器人运营控制台
         </Typography.Title>
         <Tag color={health === "ok" ? "green" : "orange"}>{formatHealth(health)}</Tag>
       </Header>
@@ -165,37 +205,94 @@ export default function Dashboard() {
         <Space direction="vertical" size="large" style={{ width: "100%" }}>
           <Row gutter={16}>
             <Col span={4}>
-              <Card><Statistic title="线索总数" value={summary.total_leads} /></Card>
+              <Card>
+                <Statistic title="线索总数" value={summary.total_leads} />
+              </Card>
             </Col>
             <Col span={4}>
-              <Card><Statistic title="待分配" value={summary.pending_assignment} /></Card>
+              <Card>
+                <Statistic title="待分配" value={summary.pending_assignment} />
+              </Card>
             </Col>
             <Col span={4}>
-              <Card><Statistic title="待复核" value={summary.manual_review} /></Card>
+              <Card>
+                <Statistic title="待复核" value={summary.manual_review} />
+              </Card>
             </Col>
             <Col span={4}>
-              <Card><Statistic title="报价中" value={summary.quoting} /></Card>
+              <Card>
+                <Statistic title="报价中" value={summary.quoting} />
+              </Card>
             </Col>
             <Col span={4}>
-              <Card><Statistic title="已成交" value={summary.closed_won} /></Card>
+              <Card>
+                <Statistic title="已成交" value={summary.closed_won} />
+              </Card>
             </Col>
             <Col span={4}>
-              <Card><Statistic title="供应商数" value={summary.supplier_count} /></Card>
+              <Card>
+                <Statistic title="供应商数" value={summary.supplier_count} />
+              </Card>
             </Col>
           </Row>
 
           <Card>
-            <Space direction="vertical" style={{ width: "100%" }}>
-              <Typography.Text strong>热门品类</Typography.Text>
-              <Space wrap>
-                {summary.top_categories.map((item) => (
-                 <Tag key={item.category_code} color="blue">{item.category_code} {item.count}</Tag>
-                ))}
-              </Space>
-              <Typography.Text type="secondary">
-                最新事件：{events[0] ? `${formatEventLabel(events[0].event_type)} / ${events[0].source_message_id}` : "暂无事件"}
-              </Typography.Text>
-            </Space>
+            <Row gutter={16} align="top">
+              <Col span={10}>
+                <Space direction="vertical" style={{ width: "100%" }}>
+                  <Typography.Text strong>当前运行模式</Typography.Text>
+                  <Space wrap>
+                    <Tag color={systemConfig.im_gateway_mode === "mock" ? "green" : "blue"}>
+                      网关模式: {systemConfig.im_gateway_mode}
+                    </Tag>
+                    <Tag color={systemConfig.use_mock_adapters ? "green" : "gold"}>
+                      {systemConfig.use_mock_adapters ? "Mock 适配器" : "Live 适配器"}
+                    </Tag>
+                    <Tag color={systemConfig.openclaw_enabled ? "gold" : "default"}>
+                      {systemConfig.openclaw_enabled ? "OpenClaw 已开启" : "OpenClaw 已关闭"}
+                    </Tag>
+                    <Tag color={systemConfig.openclaw_outbound_enabled ? "gold" : "default"}>
+                      {systemConfig.openclaw_outbound_enabled ? "OpenClaw 出站开启" : "OpenClaw 出站关闭"}
+                    </Tag>
+                  </Space>
+                  <Typography.Text type="secondary">
+                    环境: {systemConfig.environment} / API: {systemConfig.api_prefix}
+                  </Typography.Text>
+                  <Typography.Text strong>热门品类</Typography.Text>
+                  <Space wrap>
+                    {summary.top_categories.map((item) => (
+                      <Tag key={item.category_code} color="blue">
+                        {item.category_code} {item.count}
+                      </Tag>
+                    ))}
+                    {summary.top_categories.length === 0 ? <Tag>暂无数据</Tag> : null}
+                  </Space>
+                </Space>
+              </Col>
+              <Col span={14}>
+                <Space direction="vertical" style={{ width: "100%" }}>
+                  <Typography.Text strong>最近事件</Typography.Text>
+                  <div style={scrollPanelStyle}>
+                    <List
+                      size="small"
+                      dataSource={recentEvents}
+                      locale={{ emptyText: "暂无事件" }}
+                      renderItem={(event) => (
+                        <List.Item>
+                          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                            <Space wrap>
+                              <Tag color="blue">{formatEventLabel(event.event_type)}</Tag>
+                              <Typography.Text code>{event.source_message_id}</Typography.Text>
+                            </Space>
+                            <Typography.Text type="secondary">{event.created_at}</Typography.Text>
+                          </Space>
+                        </List.Item>
+                      )}
+                    />
+                  </div>
+                </Space>
+              </Col>
+            </Row>
           </Card>
 
           <Tabs

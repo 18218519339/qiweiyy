@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = ROOT / "scripts"
 DOCS_DIR = ROOT / "docs"
+ADMIN_WEB_DIR = ROOT / "apps" / "admin-web" / "src"
 
 
 def test_cmd_startup_scripts_exist() -> None:
@@ -69,3 +70,117 @@ def test_doctor_scripts_cover_windows_preflight_checks() -> None:
     assert "esbuild" in doctor_cmd.lower()
     assert "PATH" in doctor_ps1
     assert "Path" in doctor_ps1
+
+
+def test_smoke_test_script_covers_mock_mvp_workflow() -> None:
+    smoke_test = (SCRIPTS_DIR / "smoke-test.ps1").read_text(encoding="utf-8")
+
+    assert "system/config" in smoke_test
+    assert "webhooks/messages" in smoke_test
+    assert "webhooks/member-events" in smoke_test
+    assert "bot-ops/broadcasts" in smoke_test
+    assert "bot-ops/scheduler/run-due" in smoke_test
+    assert "/events" in smoke_test
+    assert "bot-ops/blacklist" in smoke_test
+    assert "bot-ops/welcome-tasks" in smoke_test
+    assert "manual_review" in smoke_test
+    assert "pending_assignment" in smoke_test
+
+
+def test_admin_dashboard_reads_system_config_and_renders_recent_events() -> None:
+    api_client = (ADMIN_WEB_DIR / "lib" / "api.ts").read_text(encoding="utf-8")
+    dashboard = (ADMIN_WEB_DIR / "pages" / "Dashboard.tsx").read_text(encoding="utf-8")
+
+    assert "fetchSystemConfig" in api_client
+    assert "/system/config" in api_client
+    assert "systemConfig" in dashboard
+    assert "fetchSystemConfig" in dashboard
+    assert "recentEvents" in dashboard
+    assert "created_at" in dashboard
+    assert ".sort(" in dashboard
+
+
+def test_admin_dashboard_and_workbenches_define_scrollable_panels() -> None:
+    dashboard = (ADMIN_WEB_DIR / "pages" / "Dashboard.tsx").read_text(encoding="utf-8")
+    bot_ops = (ADMIN_WEB_DIR / "components" / "BotOpsWorkbench.tsx").read_text(encoding="utf-8")
+    review = (ADMIN_WEB_DIR / "components" / "ReviewWorkbench.tsx").read_text(encoding="utf-8")
+    match = (ADMIN_WEB_DIR / "components" / "MatchWorkbench.tsx").read_text(encoding="utf-8")
+    lead_board = (ADMIN_WEB_DIR / "components" / "LeadBoard.tsx").read_text(encoding="utf-8")
+
+    assert "overflowY" in dashboard
+    assert "maxHeight" in dashboard
+    assert "overflowY" in bot_ops
+    assert "maxHeight" in bot_ops
+    assert "scroll={{ y:" in review
+    assert "overflowY" in match
+    assert "scroll={{ y:" in lead_board
+
+
+def test_admin_dashboard_primary_labels_are_chinese() -> None:
+    dashboard = (ADMIN_WEB_DIR / "pages" / "Dashboard.tsx").read_text(encoding="utf-8")
+    bot_ops = (ADMIN_WEB_DIR / "components" / "BotOpsWorkbench.tsx").read_text(encoding="utf-8")
+    review = (ADMIN_WEB_DIR / "components" / "ReviewWorkbench.tsx").read_text(encoding="utf-8")
+    match = (ADMIN_WEB_DIR / "components" / "MatchWorkbench.tsx").read_text(encoding="utf-8")
+    lead_board = (ADMIN_WEB_DIR / "components" / "LeadBoard.tsx").read_text(encoding="utf-8")
+
+    assert "线索与机器人运营控制台" in dashboard
+    assert "最近事件" in dashboard
+    assert "机器人运营台" in bot_ops
+    assert "人工复核台" in review
+    assert "匹配工作台" in match
+    assert "线索池" in lead_board
+
+
+def test_console_route_contains_scrollable_panel_styles() -> None:
+    console_route = (ROOT / "apps" / "api-server" / "app" / "api" / "routes" / "console.py").read_text(encoding="utf-8")
+
+    assert ".scroll-panel" in console_route
+    assert ".scroll-table" in console_route
+    assert "overflow-y: auto" in console_route
+    assert "max-height" in console_route
+
+
+def test_admin_api_client_supports_demo_api_override_and_local_fallback() -> None:
+    api_client = (ADMIN_WEB_DIR / "lib" / "api.ts").read_text(encoding="utf-8")
+
+    assert "apiBase" in api_client
+    assert "URLSearchParams" in api_client
+    assert "8004/api/v1" in api_client
+    assert "health" in api_client
+
+
+def test_demo_scripts_exist_for_individual_mvp_flows() -> None:
+    expected = [
+        "demo-lib.ps1",
+        "demo-faq.ps1",
+        "demo-create-lead.ps1",
+        "demo-manual-review.ps1",
+        "demo-blacklist-hit.ps1",
+        "demo-welcome-tasks.ps1",
+        "demo-broadcast.ps1",
+        "demo-mvp-all.ps1",
+    ]
+
+    for name in expected:
+        assert (SCRIPTS_DIR / name).exists(), name
+
+
+def test_individual_demo_scripts_share_demo_library() -> None:
+    for name in [
+        "demo-faq.ps1",
+        "demo-create-lead.ps1",
+        "demo-manual-review.ps1",
+        "demo-blacklist-hit.ps1",
+        "demo-welcome-tasks.ps1",
+        "demo-broadcast.ps1",
+    ]:
+        content = (SCRIPTS_DIR / name).read_text(encoding="utf-8")
+        assert "demo-lib.ps1" in content
+
+    demo_all = (SCRIPTS_DIR / "demo-mvp-all.ps1").read_text(encoding="utf-8")
+    assert "demo-faq.ps1" in demo_all
+    assert "demo-create-lead.ps1" in demo_all
+    assert "demo-manual-review.ps1" in demo_all
+    assert "demo-blacklist-hit.ps1" in demo_all
+    assert "demo-welcome-tasks.ps1" in demo_all
+    assert "demo-broadcast.ps1" in demo_all

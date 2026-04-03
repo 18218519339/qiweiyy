@@ -5,11 +5,11 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 
-def build_message(content: str = "Need quote server CPU 8380 qty 200 urgent") -> dict:
+def build_message(content: str = "Need quote server CPU 8380 qty 200 urgent", message_id: str = "msg-001") -> dict:
     return {
         "source": "mock-webhook",
-        "source_message_id": "msg-001",
-        "sender_id": "sender-001",
+        "source_message_id": message_id,
+        "sender_id": f"sender-{message_id}",
         "sender_name": "Test Supplier",
         "chat_id": "chat-001",
         "chat_type": "customer_group",
@@ -227,3 +227,104 @@ def test_zero_build_console_page_is_served_from_backend() -> None:
     assert "发送 Markdown 播报" in response.text
     assert "/api/v1/bot-ops/overview" in response.text
     assert "/api/v1/leads" in response.text
+
+
+def test_mock_mvp_flow_populates_react_and_console_data_sources() -> None:
+    app = create_app()
+    client = TestClient(app)
+
+    faq_response = client.post(
+        "/api/v1/webhooks/messages",
+        json=build_message("\u5982\u4f55\u62a5\u4ef7", message_id="msg-faq-001"),
+    )
+    lead_response = client.post(
+        "/api/v1/webhooks/messages",
+        json=build_message(message_id="msg-lead-001"),
+    )
+    manual_review_response = client.post(
+        "/api/v1/webhooks/messages",
+        json=build_message("\u770b\u770b\u884c\u60c5\uff0c\u6700\u8fd1\u6709\u8d27\u5417", message_id="msg-review-001"),
+    )
+    blacklist_response = client.post(
+        "/api/v1/webhooks/messages",
+        json=build_message("GPU A100 spot stock, add wx:bad001 for deal", message_id="msg-blacklist-001"),
+    )
+    member_response = client.post(
+        "/api/v1/webhooks/member-events",
+        json={
+            "source": "mock-wecom",
+            "source_event_id": "evt-join-002",
+            "event_type": "member_joined",
+            "group_id": "group-cpu-east",
+            "member_id": "member-002",
+            "member_name": "Mock Vendor",
+            "occurred_at": datetime(2026, 3, 30, 10, 0, tzinfo=timezone.utc).isoformat(),
+            "raw_payload": {"scene": "invite"},
+        },
+    )
+    lead_id = lead_response.json()["lead"]["lead_id"]
+    broadcast_response = client.post(
+        "/api/v1/bot-ops/broadcasts",
+        json={"lead_id": lead_id, "group_id": "group-cpu-east"},
+    )
+    scheduler_response = client.post(
+        "/api/v1/bot-ops/scheduler/run-due",
+        json={"run_at": datetime(2026, 3, 30, 10, 31, tzinfo=timezone.utc).isoformat()},
+    )
+
+    leads_response = client.get("/api/v1/leads")
+    events_response = client.get("/api/v1/events")
+    blacklist_hits_response = client.get("/api/v1/bot-ops/blacklist")
+    welcome_tasks_response = client.get("/api/v1/bot-ops/welcome-tasks")
+    broadcasts_response = client.get("/api/v1/bot-ops/broadcasts")
+    system_config_response = client.get("/api/v1/system/config")
+
+    assert faq_response.status_code == 202
+    assert faq_response.json()["lead"] is None
+    assert lead_response.status_code == 202
+    assert lead_response.json()["lead"]["status"] == "pending_assignment"
+    assert manual_review_response.status_code == 202
+    assert manual_review_response.json()["lead"]["status"] == "manual_review"
+    assert blacklist_response.status_code == 202
+    assert blacklist_response.json()["lead"] is None
+    assert member_response.status_code == 202
+    assert member_response.json()["scheduled_tasks"] == 4
+    assert broadcast_response.status_code == 202
+    assert scheduler_response.status_code == 200
+    assert scheduler_response.json()["triggered_count"] >= 3
+
+    assert leads_response.status_code == 200
+    lead_statuses = {item["status"] for item in leads_response.json()["items"]}
+    assert "pending_assignment" in lead_statuses
+    assert "manual_review" in lead_statuses
+
+    assert blacklist_hits_response.status_code == 200
+    assert len(blacklist_hits_response.json()["items"]) == 1
+
+    assert welcome_tasks_response.status_code == 200
+    welcome_statuses = [item["status"] for item in welcome_tasks_response.json()["items"]]
+    assert welcome_statuses.count("sent") >= 3
+    assert welcome_statuses.count("pending") == 1
+
+    assert broadcasts_response.status_code == 200
+    assert any(item["lead_id"] == lead_id for item in broadcasts_response.json()["items"])
+
+    assert system_config_response.status_code == 200
+    system_config = system_config_response.json()
+    assert system_config["im_gateway_mode"] == "mock"
+    assert system_config["openclaw_enabled"] is False
+    assert system_config["use_mock_adapters"] is True
+
+    assert events_response.status_code == 200
+    event_types = {item["event_type"] for item in events_response.json()["items"]}
+    assert {
+        "faq_replied",
+        "lead_created",
+        "manual_review_queued",
+        "blacklist_hit",
+        "member_joined",
+        "broadcast_created",
+        "broadcast_sent",
+        "welcome_task_sent",
+        "scheduler_run",
+    }.issubset(event_types)

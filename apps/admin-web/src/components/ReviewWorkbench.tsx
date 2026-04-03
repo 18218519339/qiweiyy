@@ -7,6 +7,8 @@ type Props = {
   onSubmit: (lead: LeadItem, values: { assigned_to: string; category_code: string; priority: "A" | "B" | "C"; review_reason: string }) => void;
 };
 
+const reviewTableScrollY = 320;
+
 export default function ReviewWorkbench({ leads, onSubmit }: Props) {
   const reviewQueue = leads.filter((lead) => lead.status === "manual_review");
 
@@ -24,9 +26,16 @@ export default function ReviewWorkbench({ leads, onSubmit }: Props) {
       <Typography.Title level={4} style={{ margin: 0 }}>
         人工复核台
       </Typography.Title>
-      <Table rowKey="lead_id" dataSource={reviewQueue} columns={columns} pagination={false} locale={{ emptyText: "暂无待复核线索" }} />
+      <Table
+        rowKey="lead_id"
+        dataSource={reviewQueue}
+        columns={columns}
+        pagination={false}
+        scroll={{ y: reviewTableScrollY, x: "max-content" }}
+        locale={{ emptyText: "暂无待复核线索" }}
+      />
       {reviewQueue.slice(0, 1).map((lead) => (
-        <Card key={lead.lead_id} title={`快速复核 ${lead.lead_id}`}>
+        <Card key={lead.lead_id} title={`快速复核: ${lead.lead_id}`}>
           <Form
             layout="vertical"
             initialValues={{
@@ -38,7 +47,7 @@ export default function ReviewWorkbench({ leads, onSubmit }: Props) {
             onFinish={(values) => onSubmit(lead, values)}
           >
             <Space align="start" wrap>
-              <Form.Item label="品类归档" name="category_code">
+              <Form.Item label="品类归类" name="category_code">
                 <Select style={{ width: 140 }} options={["CPU", "GPU", "MEM", "SVR", "ACC", "CHP"].map((value) => ({ value, label: value }))} />
               </Form.Item>
               <Form.Item label="优先级" name="priority">

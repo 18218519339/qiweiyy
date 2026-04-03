@@ -13,7 +13,7 @@ def zero_build_console() -> str:
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>项目基础零构建控制台</title>
+    <title>项目基础零构建控制台 / Project Foundation Console</title>
     <style>
       :root {
         color-scheme: light;
@@ -112,6 +112,15 @@ def zero_build_console() -> str:
         flex-wrap: wrap;
         margin-bottom: 12px;
       }
+      .scroll-panel {
+        max-height: min(42vh, 360px);
+        overflow-y: auto;
+        padding-right: 8px;
+      }
+      .scroll-table {
+        max-height: min(44vh, 380px);
+        overflow-y: auto;
+      }
       select, button {
         border-radius: 10px;
         border: 1px solid var(--line);
@@ -140,71 +149,77 @@ def zero_build_console() -> str:
       }
       @media (max-width: 980px) {
         .layout-2, .layout-2-bottom { grid-template-columns: 1fr; }
+        .scroll-panel { max-height: min(36vh, 280px); }
+        .scroll-table { max-height: min(38vh, 300px); }
       }
     </style>
   </head>
   <body>
     <header>
-      <h1>项目基础零构建控制台</h1>
-      <div id="health" class="badge">加载中</div>
+      <h1>项目基础零构建控制台 / Project Foundation Console</h1>
+      <div id="health" class="badge">Loading</div>
     </header>
     <main>
       <section class="grid">
-        <div class="card"><div class="muted">线索总数</div><div class="stat" id="stat-leads">0</div></div>
-        <div class="card"><div class="muted">待人工复核</div><div class="stat" id="stat-review">0</div></div>
-        <div class="card"><div class="muted">待审黑名单</div><div class="stat" id="stat-blacklist">0</div></div>
-        <div class="card"><div class="muted">待执行欢迎任务</div><div class="stat" id="stat-welcome">0</div></div>
-        <div class="card"><div class="muted">已发送播报</div><div class="stat" id="stat-broadcasts">0</div></div>
+        <div class="card"><div class="muted">Leads</div><div class="stat" id="stat-leads">0</div></div>
+        <div class="card"><div class="muted">Manual Review</div><div class="stat" id="stat-review">0</div></div>
+        <div class="card"><div class="muted">Blacklist Hits</div><div class="stat" id="stat-blacklist">0</div></div>
+        <div class="card"><div class="muted">Welcome Tasks</div><div class="stat" id="stat-welcome">0</div></div>
+        <div class="card"><div class="muted">Broadcasts Sent</div><div class="stat" id="stat-broadcasts">0</div></div>
       </section>
 
       <section class="grid">
-        <div class="card"><div class="muted">网关模式</div><div class="stat" id="gateway-mode">--</div></div>
-        <div class="card"><div class="muted">OpenClaw 接入</div><div class="stat" id="openclaw-enabled">--</div></div>
-        <div class="card"><div class="muted">OpenClaw 出站</div><div class="stat" id="openclaw-outbound">--</div></div>
+        <div class="card"><div class="muted">Gateway Mode</div><div class="stat" id="gateway-mode">--</div></div>
+        <div class="card"><div class="muted">OpenClaw Ingress</div><div class="stat" id="openclaw-enabled">--</div></div>
+        <div class="card"><div class="muted">OpenClaw Outbound</div><div class="stat" id="openclaw-outbound">--</div></div>
       </section>
 
       <section class="card">
-        <h2>播报操作</h2>
+        <h2>Broadcast Actions</h2>
         <div class="toolbar">
           <select id="lead-select"></select>
           <select id="group-select"></select>
-          <button id="broadcast-btn">发送 Markdown 播报</button>
-          <button id="scheduler-btn" class="secondary">执行到期任务</button>
+          <button id="broadcast-btn">发送 Markdown 播报 / Send Markdown Broadcast</button>
+          <button id="scheduler-btn" class="secondary">Run Due Tasks</button>
         </div>
-        <div class="muted">该页面直接调用 /api/v1/leads、/api/v1/bot-ops/overview 和 /api/v1/system/config，无需依赖 Vite 构建。</div>
+        <div class="muted">This console talks to the existing mock MVP APIs directly and keeps long result sets inside local scroll panels.</div>
       </section>
 
       <section class="layout-2">
         <div class="card">
-          <h2>线索池</h2>
-          <table>
-            <thead><tr><th>线索编号</th><th>品类</th><th>状态</th><th>优先级</th><th>匹配数</th></tr></thead>
-            <tbody id="lead-table"></tbody>
-          </table>
+          <h2>线索池 / Lead Board</h2>
+          <div class="scroll-table">
+            <table>
+              <thead><tr><th>Lead</th><th>Category</th><th>Status</th><th>Priority</th><th>Matches</th></tr></thead>
+              <tbody id="lead-table"></tbody>
+            </table>
+          </div>
         </div>
         <div class="card">
-          <h2>群组矩阵</h2>
-          <table>
-            <thead><tr><th>群组</th><th>品类</th><th>模式</th></tr></thead>
-            <tbody id="group-table"></tbody>
-          </table>
+          <h2>Group Matrix</h2>
+          <div class="scroll-table">
+            <table>
+              <thead><tr><th>Group</th><th>Categories</th><th>Mode</th></tr></thead>
+              <tbody id="group-table"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
       <section class="layout-2-bottom">
         <div class="card">
-          <h3>黑名单命中</h3>
-          <div id="blacklist-list"></div>
+          <h3>Blacklist Hits</h3>
+          <div id="blacklist-list" class="scroll-panel"></div>
         </div>
         <div class="card">
-          <h3>欢迎任务</h3>
-          <div id="welcome-list"></div>
+          <h3>Welcome Tasks</h3>
+          <div id="welcome-list" class="scroll-panel"></div>
         </div>
       </section>
 
       <section class="card">
-        <h3>播报记录</h3>
-        <div id="broadcast-list"></div>
+        <h3>Broadcast Records</h3>
+        <div id="broadcast-list" class="scroll-panel"></div>
       </section>
     </main>
 
@@ -222,7 +237,7 @@ def zero_build_console() -> str:
       };
 
       async function getJson(url) {
-        const res = await fetch(url);
+        const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) throw new Error(url + " -> " + res.status);
         return res.json();
       }
@@ -235,31 +250,31 @@ def zero_build_console() -> str:
       }
 
       const statusLabels = {
-        pending_assignment: "待分配",
-        manual_review: "待复核",
-        assigned: "已分配",
-        contacted: "已联系",
-        spec_confirmed: "规格已确认",
-        quoting: "报价中",
-        negotiating: "谈判中",
-        closed_won: "已成交",
-        closed_lost: "已流失",
-        pending: "待执行",
-        sent: "已发送",
-        blocked: "已阻断",
-        queued: "排队中",
-        confirmed: "已确认",
-        dismissed: "已忽略",
+        pending_assignment: "Pending",
+        manual_review: "Review",
+        assigned: "Assigned",
+        contacted: "Contacted",
+        spec_confirmed: "Spec Confirmed",
+        quoting: "Quoting",
+        negotiating: "Negotiating",
+        closed_won: "Won",
+        closed_lost: "Lost",
+        pending: "Pending",
+        sent: "Sent",
+        blocked: "Blocked",
+        queued: "Queued",
+        confirmed: "Confirmed",
+        dismissed: "Dismissed",
       };
 
       const stageLabels = {
-        welcome: "入群欢迎",
-        nudge_5m: "5分钟提醒",
-        hot_leads_30m: "30分钟热门需求",
-        handoff_60m: "60分钟人工接管",
+        welcome: "Welcome",
+        nudge_5m: "5m Nudge",
+        hot_leads_30m: "30m Follow-up",
+        handoff_60m: "60m Handoff",
       };
 
-      const healthLabels = { ok: "运行正常" };
+      const healthLabels = { ok: "Healthy" };
       const gatewayLabels = {
         mock: "Mock",
         openclaw_live: "OpenClaw Live",
@@ -290,8 +305,8 @@ def zero_build_console() -> str:
         document.getElementById("stat-welcome").textContent = overview.pending_welcome_tasks;
         document.getElementById("stat-broadcasts").textContent = overview.sent_broadcasts;
         document.getElementById("gateway-mode").textContent = gatewayLabels[system.im_gateway_mode] || system.im_gateway_mode;
-        document.getElementById("openclaw-enabled").textContent = system.openclaw_enabled ? "已开启" : "未开启";
-        document.getElementById("openclaw-outbound").textContent = system.openclaw_outbound_enabled ? "已开启" : "未开启";
+        document.getElementById("openclaw-enabled").textContent = system.openclaw_enabled ? "Enabled" : "Disabled";
+        document.getElementById("openclaw-outbound").textContent = system.openclaw_outbound_enabled ? "Enabled" : "Disabled";
 
         const leadSelect = document.getElementById("lead-select");
         leadSelect.innerHTML = "";
@@ -313,21 +328,21 @@ def zero_build_console() -> str:
 
         renderRows("group-table", groups.items.map((item) => {
           const tr = document.createElement("tr");
-          tr.innerHTML = `<td>${item.group_name}</td><td>${item.category_codes.join(", ")}</td><td>${item.qa_only ? "问答模式" : "业务模式"}</td>`;
+          tr.innerHTML = `<td>${item.group_name}</td><td>${item.category_codes.join(", ")}</td><td>${item.qa_only ? "Q&A" : "Business"}</td>`;
           return tr;
         }));
 
         document.getElementById("blacklist-list").innerHTML = blacklist.items.map((item) =>
-          `<div style="margin-bottom:12px"><span class="badge warn">${item.rule_code}</span><div class="muted">${item.source_message_id} / ${item.reason}</div><div class="muted">状态：${statusLabels[item.status] || item.status}</div></div>`
-        ).join("") || '<div class="muted">暂无黑名单命中</div>';
+          `<div style="margin-bottom:12px"><span class="badge warn">${item.rule_code}</span><div class="muted">${item.source_message_id} / ${item.reason}</div><div class="muted">Status: ${statusLabels[item.status] || item.status}</div></div>`
+        ).join("") || '<div class="muted">No blacklist hits</div>';
 
         document.getElementById("welcome-list").innerHTML = welcome.items.map((item) =>
           `<div style="margin-bottom:12px"><span class="badge ${item.status === "sent" ? "" : "warn"}">${stageLabels[item.stage] || item.stage}</span><div class="muted">${item.member_name} / ${statusLabels[item.status] || item.status}</div></div>`
-        ).join("") || '<div class="muted">暂无欢迎任务</div>';
+        ).join("") || '<div class="muted">No welcome tasks</div>';
 
         document.getElementById("broadcast-list").innerHTML = broadcasts.items.map((item) =>
           `<div style="margin-bottom:16px"><div><span class="badge ${item.status === "blocked" ? "danger" : ""}">${statusLabels[item.status] || item.status}</span> <strong>${item.task_id}</strong></div><div class="muted">${item.lead_id} -> ${item.group_id}</div><pre>${item.markdown}</pre></div>`
-        ).join("") || '<div class="muted">暂无播报记录</div>';
+        ).join("") || '<div class="muted">No broadcast records</div>';
       }
 
       document.getElementById("broadcast-btn").addEventListener("click", async () => {
@@ -352,8 +367,8 @@ def zero_build_console() -> str:
       });
 
       load().catch((error) => {
-        document.getElementById("health").textContent = "加载失败";
-        document.body.insertAdjacentHTML("beforeend", `<div style="padding:16px;color:#b91c1c">控制台加载失败：${error.message}</div>`);
+        document.getElementById("health").textContent = "Load failed";
+        document.body.insertAdjacentHTML("beforeend", `<div style="padding:16px;color:#b91c1c">Console failed to load: ${error.message}</div>`);
       });
     </script>
   </body>

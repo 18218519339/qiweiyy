@@ -21,6 +21,8 @@ type Props = {
   onQuickAdvance: (lead: LeadItem) => void;
 };
 
+const leadTableScrollY = 360;
+
 export default function LeadBoard({ leads, onOpenMatches, onQuickAdvance }: Props) {
   const columns: ColumnsType<LeadItem> = [
     { title: "线索编号", dataIndex: "lead_id", width: 170 },
@@ -62,7 +64,7 @@ export default function LeadBoard({ leads, onOpenMatches, onQuickAdvance }: Prop
       <Typography.Title level={4} style={{ margin: 0 }}>
         线索池
       </Typography.Title>
-      <Table rowKey="lead_id" dataSource={leads} columns={columns} pagination={{ pageSize: 8 }} />
+      <Table rowKey="lead_id" dataSource={leads} columns={columns} pagination={{ pageSize: 8 }} scroll={{ y: leadTableScrollY, x: "max-content" }} />
     </Space>
   );
 }
