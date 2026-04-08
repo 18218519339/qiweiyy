@@ -130,3 +130,43 @@ python -m uvicorn app.main:app --port 8003
 - `openclaw_enabled = true`
 
 更多真实联调步骤见 [openclaw-live-runbook.md](C:/Users/Admin/Desktop/qiweikaifa/project-foundation/docs/openclaw-live-runbook.md)。
+
+## 企业微信直连接入启动方式
+
+如果要切到企业微信客户群事件直连接入模式，至少要配置以下环境变量：
+
+```powershell
+$env:IM_GATEWAY_MODE = "wecom_direct"
+$env:WECOM_ENABLED = "true"
+$env:WECOM_CORP_ID = "wx-your-corp-id"
+$env:WECOM_AGENT_ID = "1000002"
+$env:WECOM_SECRET = "your-wecom-app-secret"
+$env:WECOM_TOKEN = "your-random-token"
+$env:WECOM_AES_KEY = "your-43-char-aes-key"
+```
+
+然后启动后端：
+
+```powershell
+cd apps\api-server
+python -m uvicorn app.main:app --port 8000
+```
+
+启动后先验证：
+
+- `http://127.0.0.1:8000/api/v1/system/config`
+- `http://127.0.0.1:8000/api/v1/integrations/wecom/callback`
+
+其中 `/api/v1/system/config` 至少应显示：
+
+- `im_gateway_mode = wecom_direct`
+- `wecom_enabled = true`
+- `wecom_callback_configured = true`
+
+如果还要配置公网回调地址，再继续验证：
+
+- `https://confident-configuring-specifically-citizen.trycloudflare.com/api/v1/health`
+- `https://confident-configuring-specifically-citizen.trycloudflare.com/api/v1/system/config`
+- `https://confident-configuring-specifically-citizen.trycloudflare.com/api/v1/integrations/wecom/callback`
+
+完整联调步骤见 [wecom-direct-runbook.md](C:/Users/Admin/Desktop/project-foundation-committed/docs/wecom-direct-runbook.md) 和 [wecom-direct-checklist.md](C:/Users/Admin/Desktop/project-foundation-committed/docs/wecom-direct-checklist.md)。

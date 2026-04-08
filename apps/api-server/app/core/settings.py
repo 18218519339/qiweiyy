@@ -12,16 +12,26 @@ class Settings:
     environment: str = "development"
     database_url: str = "postgresql://postgres:postgres@localhost:5432/project_foundation"
     redis_url: str = "redis://localhost:6379/0"
-    im_gateway_mode: Literal["mock", "openclaw_live"] = "mock"
+    im_gateway_mode: Literal["mock", "openclaw_live", "wecom_direct"] = "mock"
     openclaw_enabled: bool = False
     openclaw_shared_secret: str = ""
     openclaw_base_url: str = ""
     openclaw_outbound_enabled: bool = False
     openclaw_request_timeout_seconds: float = 5.0
+    wecom_enabled: bool = False
+    wecom_corp_id: str = ""
+    wecom_agent_id: str = ""
+    wecom_secret: str = ""
+    wecom_token: str = ""
+    wecom_aes_key: str = ""
 
     @property
     def use_mock_adapters(self) -> bool:
         return self.im_gateway_mode == "mock"
+
+    @property
+    def wecom_callback_configured(self) -> bool:
+        return self.wecom_enabled and bool(self.wecom_token and self.wecom_aes_key and self.wecom_corp_id)
 
 
 def get_settings() -> Settings:
@@ -45,4 +55,10 @@ def get_settings() -> Settings:
         openclaw_base_url=os.getenv("OPENCLAW_BASE_URL", "").rstrip("/"),
         openclaw_outbound_enabled=os.getenv("OPENCLAW_OUTBOUND_ENABLED", "false").lower() == "true",
         openclaw_request_timeout_seconds=float(os.getenv("OPENCLAW_REQUEST_TIMEOUT_SECONDS", "5.0")),
+        wecom_enabled=os.getenv("WECOM_ENABLED", "false").lower() == "true",
+        wecom_corp_id=os.getenv("WECOM_CORP_ID", ""),
+        wecom_agent_id=os.getenv("WECOM_AGENT_ID", ""),
+        wecom_secret=os.getenv("WECOM_SECRET", ""),
+        wecom_token=os.getenv("WECOM_TOKEN", ""),
+        wecom_aes_key=os.getenv("WECOM_AES_KEY", ""),
     )

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.adapters.mock import MockClassifier, NullAuditStorage, WebhookIMGateway
 from app.adapters.openclaw import OpenClawIngressAdapter, OpenClawLiveGateway
+from app.adapters.wecom import WecomApiClient, WecomCallbackAdapter, WecomDirectGateway
 from app.api.routes import (
     bot_ops,
     console,
@@ -12,6 +13,7 @@ from app.api.routes import (
     events,
     health,
     integrations_openclaw,
+    integrations_wecom,
     leads,
     rules,
     suppliers,
@@ -56,6 +58,16 @@ def create_app() -> FastAPI:
     app.state.audit_storage = audit_storage
     app.state.pipeline_service = pipeline_service
     app.state.openclaw_ingress_adapter = OpenClawIngressAdapter(settings.openclaw_shared_secret)
+    app.state.wecom_callback_adapter = (
+        WecomCallbackAdapter(settings.wecom_token, settings.wecom_aes_key, settings.wecom_corp_id)
+        if settings.wecom_token and settings.wecom_aes_key
+        else None
+    )
+    app.state.wecom_api_client = (
+        WecomApiClient(settings.wecom_corp_id, settings.wecom_secret)
+        if settings.wecom_corp_id and settings.wecom_secret
+        else None
+    )
     app.state.rule_config = [
         {
             "rule_key": "faq_pricing",
@@ -85,6 +97,7 @@ def create_app() -> FastAPI:
     api_prefix = settings.api_prefix
     app.include_router(webhooks.router, prefix=api_prefix)
     app.include_router(integrations_openclaw.router, prefix=api_prefix)
+    app.include_router(integrations_wecom.router, prefix=api_prefix)
     app.include_router(leads.router, prefix=api_prefix)
     app.include_router(events.router, prefix=api_prefix)
     app.include_router(suppliers.router, prefix=api_prefix)
@@ -106,6 +119,8 @@ def _build_im_gateway(settings: Settings, audit_storage: NullAuditStorage):
             request_timeout_seconds=settings.openclaw_request_timeout_seconds,
             audit_storage=audit_storage,
         )
+    if settings.im_gateway_mode == "wecom_direct":
+        return WecomDirectGateway()
     return WebhookIMGateway()
 
 

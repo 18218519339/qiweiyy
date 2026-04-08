@@ -28,6 +28,8 @@ class MemoryStore:
     welcome_tasks: list[WelcomeTask] = field(default_factory=list)
     broadcast_tasks: list[BroadcastTask] = field(default_factory=list)
     faq_entries: list[FAQEntry] = field(default_factory=list)
+    processed_wecom_event_keys: set[str] = field(default_factory=set)
+    wecom_group_members: dict[str, list[dict[str, str]]] = field(default_factory=dict)
 
     def reset(self) -> None:
         self.leads.clear()
@@ -40,3 +42,5 @@ class MemoryStore:
         self.welcome_tasks.clear()
         self.broadcast_tasks.clear()
         self.faq_entries.clear()
+        self.processed_wecom_event_keys.clear()
+        self.wecom_group_members.clear()
