@@ -103,8 +103,13 @@ class WebhookIMGateway(IMGateway):
     def send_reply(self, message: InboundMessage, action: BotAction) -> None:
         self.replies.append({"message_id": message.source_message_id, "action": action.model_dump()})
 
-    def send_broadcast(self, action: BotAction) -> None:
+    def send_broadcast(self, action: BotAction) -> dict | None:
         self.broadcasts.append(action.model_dump())
+        return {"status": "sent"}
+
+    def send_customer_welcome(self, action: BotAction) -> dict | None:
+        self.replies.append({"customer_welcome": action.model_dump()})
+        return {"status": "sent"}
 
     def notify_internal(self, users: list[str], action: BotAction) -> None:
         self.notifications.append({"users": users, "action": action.model_dump()})

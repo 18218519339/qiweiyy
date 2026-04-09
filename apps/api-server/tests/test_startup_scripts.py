@@ -118,17 +118,13 @@ def test_admin_dashboard_and_workbenches_define_scrollable_panels() -> None:
 
 def test_admin_dashboard_primary_labels_are_chinese() -> None:
     dashboard = (ADMIN_WEB_DIR / "pages" / "Dashboard.tsx").read_text(encoding="utf-8")
-    bot_ops = (ADMIN_WEB_DIR / "components" / "BotOpsWorkbench.tsx").read_text(encoding="utf-8")
-    review = (ADMIN_WEB_DIR / "components" / "ReviewWorkbench.tsx").read_text(encoding="utf-8")
-    match = (ADMIN_WEB_DIR / "components" / "MatchWorkbench.tsx").read_text(encoding="utf-8")
-    lead_board = (ADMIN_WEB_DIR / "components" / "LeadBoard.tsx").read_text(encoding="utf-8")
 
     assert "线索与机器人运营控制台" in dashboard
     assert "最近事件" in dashboard
-    assert "机器人运营台" in bot_ops
-    assert "人工复核台" in review
-    assert "匹配工作台" in match
-    assert "线索池" in lead_board
+    assert 'label: "线索池"' in dashboard
+    assert 'label: "人工复核"' in dashboard
+    assert 'label: "匹配工作台"' in dashboard
+    assert 'label: "机器人运营台"' in dashboard
 
 
 def test_console_route_contains_scrollable_panel_styles() -> None:
@@ -184,3 +180,30 @@ def test_individual_demo_scripts_share_demo_library() -> None:
     assert "demo-blacklist-hit.ps1" in demo_all
     assert "demo-welcome-tasks.ps1" in demo_all
     assert "demo-broadcast.ps1" in demo_all
+
+
+def test_wecom_runbook_and_checklist_cover_customer_welcome_flow() -> None:
+    runbook = (DOCS_DIR / "wecom-direct-runbook.md").read_text(encoding="utf-8")
+    checklist = (DOCS_DIR / "wecom-direct-checklist.md").read_text(encoding="utf-8")
+
+    assert "私聊欢迎" in runbook
+    assert "add_external_contact" in runbook
+    assert "send_welcome_msg" in runbook
+    assert "directory/groups" in runbook
+
+    assert "私聊欢迎" in checklist
+    assert "welcome_code" in checklist
+    assert "directory/groups" in checklist
+
+
+def test_display_labels_cover_customer_welcome_states() -> None:
+    display = (ADMIN_WEB_DIR / "lib" / "display.ts").read_text(encoding="utf-8")
+    bot_ops = (ADMIN_WEB_DIR / "components" / "BotOpsWorkbench.tsx").read_text(encoding="utf-8")
+    console_route = (ROOT / "apps" / "api-server" / "app" / "api" / "routes" / "console.py").read_text(encoding="utf-8")
+
+    assert 'sent: "已发送"' in display
+    assert 'failed: "执行失败"' in display
+    assert "landing_page_url" in bot_ops
+    assert "welcome_code_present" in bot_ops
+    assert "last_error" in bot_ops
+    assert "客户欢迎" in console_route

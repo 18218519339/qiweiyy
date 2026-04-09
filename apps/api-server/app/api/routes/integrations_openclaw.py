@@ -56,7 +56,7 @@ async def ingest_openclaw_event(request: Request):
                 "mapped_to": "MemberEvent",
             },
         )
-        result = pipeline.process_member_event(internal_event)
+        result = pipeline.process_member_event(internal_event, allow_group_welcome=True)
         audit_storage.append(
             "openclaw_event_processed",
             {

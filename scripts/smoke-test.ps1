@@ -122,18 +122,24 @@ $memberJoinResponse = Invoke-JsonPost -Uri "$apiBase/webhooks/member-events" -Bo
     scene = "invite"
   }
 }
-Assert-Equal -Actual $memberJoinResponse.scheduled_tasks -Expected 4 -Message "Member join flow should create four welcome tasks."
+Assert-Equal -Actual $memberJoinResponse.scheduled_tasks -Expected 0 -Message "Member join flow should no longer create welcome tasks."
+Assert-Equal -Actual $memberJoinResponse.reason -Expected "group_welcome_disabled" -Message "Member join flow should report that group welcome is disabled."
+
+$publicDirectory = Invoke-JsonGet -Uri "$apiBase/public/group-directory"
+Assert-True -Condition (@($publicDirectory.items).Count -ge 1) -Message "Public group directory should expose enabled entries."
 
 $broadcastResponse = Invoke-JsonPost -Uri "$apiBase/bot-ops/broadcasts" -Body @{
   lead_id = $primaryLeadId
   group_id = "group-cpu-east"
+  scheduled_at = "2026-03-30T10:31:00Z"
 }
 Assert-Equal -Actual $broadcastResponse.lead_id -Expected $primaryLeadId -Message "Broadcast flow should reference the created lead."
+Assert-Equal -Actual $broadcastResponse.status -Expected "queued" -Message "Scheduled broadcast should stay queued before the scheduler runs."
 
 $schedulerResponse = Invoke-JsonPost -Uri "$apiBase/bot-ops/scheduler/run-due" -Body @{
   run_at = "2026-03-30T10:31:00Z"
 }
-Assert-True -Condition ($schedulerResponse.triggered_count -ge 3) -Message "Scheduler should deliver due welcome tasks."
+Assert-Equal -Actual $schedulerResponse.triggered_count -Expected 1 -Message "Scheduler should deliver the queued broadcast."
 
 $leads = Invoke-JsonGet -Uri "$apiBase/leads"
 $events = Invoke-JsonGet -Uri "$apiBase/events"
@@ -150,21 +156,19 @@ Assert-True -Condition (@($leads.items).Count -ge ($baselineLeads + 2)) -Message
 Assert-True -Condition (@($blacklistHits.items).Count -ge ($baselineBlacklistHits + 1)) -Message "Blacklist hit list should grow after the blacklist scenario."
 Assert-True -Condition ((@($blacklistHits.items | ForEach-Object { $_.source_message_id }) -contains $blacklistMessageId)) -Message "Blacklist hit list should include the smoke-test message."
 
-$smokeWelcomeTasks = @($welcomeTasks.items | Where-Object { $_.member_id -eq $memberId })
-Assert-Equal -Actual $smokeWelcomeTasks.Count -Expected 4 -Message "Welcome task list should expose four tasks for the smoke-test member."
-Assert-True -Condition (($smokeWelcomeTasks | Where-Object { $_.status -eq "sent" }).Count -ge 3) -Message "Scheduler run should mark due welcome tasks as sent."
-Assert-True -Condition (@($welcomeTasks.items).Count -ge ($baselineWelcomeTasks + 4)) -Message "Welcome task list should grow by four tasks for this smoke run."
+Assert-Equal -Actual @($welcomeTasks.items).Count -Expected $baselineWelcomeTasks -Message "Mock member event should not create customer welcome tasks."
 
 Assert-True -Condition (@($broadcasts.items).Count -ge ($baselineBroadcasts + 1)) -Message "Broadcast list should grow after the smoke run."
 Assert-True -Condition ((@($broadcasts.items | ForEach-Object { $_.lead_id }) -contains $primaryLeadId)) -Message "Broadcast list should include the lead broadcast created by the smoke flow."
+Assert-True -Condition ((@($broadcasts.items | Where-Object { $_.task_id -eq $broadcastResponse.task_id -and $_.status -eq "sent" }).Count) -eq 1) -Message "Scheduled broadcast should be marked sent after the scheduler runs."
 
 $eventTypes = @($events.items | ForEach-Object { $_.event_type })
-foreach ($requiredEvent in @("faq_replied", "lead_created", "manual_review_queued", "blacklist_hit", "member_joined", "broadcast_created", "broadcast_sent", "welcome_task_sent", "scheduler_run")) {
+foreach ($requiredEvent in @("faq_replied", "lead_created", "manual_review_queued", "blacklist_hit", "ignored_group_welcome_disabled", "broadcast_created", "broadcast_sent", "scheduler_run")) {
   Assert-True -Condition ($eventTypes -contains $requiredEvent) -Message "Event stream is missing required event type '$requiredEvent'."
 }
 
 Assert-True -Condition ($overview.pending_blacklist_hits -ge 1) -Message "Bot ops overview should reflect the blacklist hit."
-Assert-True -Condition ($overview.pending_welcome_tasks -ge 1) -Message "Bot ops overview should expose pending welcome tasks."
+Assert-Equal -Actual $overview.pending_welcome_tasks -Expected 0 -Message "Mock workflow should not accumulate pending customer welcome tasks."
 Assert-True -Condition ($overview.sent_broadcasts -ge 1) -Message "Bot ops overview should count the sent broadcast."
 
 Write-Host "Mock smoke workflow passed against $BaseUrl"

@@ -7,11 +7,11 @@ from pydantic import BaseModel, Field
 
 
 ChatType = Literal["customer_group", "direct_message", "internal_group"]
-WelcomeTaskStatus = Literal["pending", "sent", "cancelled"]
+WelcomeTaskStatus = Literal["pending", "sent", "failed", "ignored"]
 BroadcastStatus = Literal["draft", "queued", "sent", "blocked"]
 BlacklistStatus = Literal["pending_review", "confirmed", "dismissed"]
-WelcomeStage = Literal["welcome", "nudge_5m", "hot_leads_30m", "handoff_60m"]
 MemberEventType = Literal["member_joined"]
+WelcomeTriggerType = Literal["external_contact"]
 LeadStatus = Literal[
     "pending_assignment",
     "manual_review",
@@ -27,6 +27,7 @@ UrgencyLevel = Literal["A", "B", "C"]
 CustomerType = Literal["B", "C", "UNKNOWN"]
 CategoryCode = Literal["CPU", "GPU", "MEM", "SVR", "ACC", "CHP", "UNKNOWN", "FAQ"]
 CreditLevel = Literal["S", "A", "B", "C", "D"]
+GroupDirectorySegment = Literal["B", "C"]
 
 
 class InboundMessage(BaseModel):
@@ -48,6 +49,18 @@ class MemberEvent(BaseModel):
     group_id: str
     member_id: str
     member_name: str
+    occurred_at: datetime
+    raw_payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExternalContactEvent(BaseModel):
+    source: str
+    source_event_id: str
+    staff_user_id: str
+    external_user_id: str
+    external_user_name: str
+    state: str | None = None
+    welcome_code: str | None = None
     occurred_at: datetime
     raw_payload: dict[str, Any] = Field(default_factory=dict)
 
@@ -117,6 +130,17 @@ class GroupProfile(BaseModel):
     admins: list[str] = Field(default_factory=list)
 
 
+class GroupDirectoryEntry(BaseModel):
+    entry_id: str
+    group_name: str
+    segment: GroupDirectorySegment
+    category_label: str
+    qr_code_url: str
+    sort_order: int = 100
+    is_enabled: bool = True
+    notes: str | None = None
+
+
 class MemberProfile(BaseModel):
     member_id: str
     member_name: str
@@ -141,13 +165,17 @@ class BlacklistHit(BaseModel):
 
 class WelcomeTask(BaseModel):
     task_id: str
-    member_id: str
-    member_name: str
-    group_id: str
-    stage: WelcomeStage
-    due_at: datetime
+    trigger_type: WelcomeTriggerType
+    staff_user_id: str
+    external_user_id: str
+    external_user_name: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     status: WelcomeTaskStatus = "pending"
     message_text: str
+    delivery_channel: Literal["wecom_customer_welcome"] = "wecom_customer_welcome"
+    landing_page_url: str
+    welcome_code_present: bool = False
+    last_error: str | None = None
     sent_at: datetime | None = None
 
 
@@ -193,6 +221,9 @@ class BotAction(BaseModel):
     broadcast_template: str | None = None
     target_group_id: str | None = None
     target_member_id: str | None = None
+    target_staff_user_id: str | None = None
+    landing_page_url: str | None = None
+    welcome_code: str | None = None
     notify_internal_users: list[str] = Field(default_factory=list)
     create_lead: bool = False
     escalate: bool = False
@@ -236,3 +267,13 @@ class BroadcastCreateRequest(BaseModel):
 
 class SchedulerRunRequest(BaseModel):
     run_at: datetime
+
+
+class GroupDirectoryUpsertRequest(BaseModel):
+    group_name: str
+    segment: GroupDirectorySegment
+    category_label: str
+    qr_code_url: str
+    sort_order: int = 100
+    is_enabled: bool = True
+    notes: str | None = None

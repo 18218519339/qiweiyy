@@ -64,7 +64,7 @@ export default function MatchWorkbench({ selectedLead, matches, suppliers }: Pro
             { title: "品类", dataIndex: "category_codes", render: (value: string[]) => value.join(", ") },
             { title: "区域", dataIndex: "regions", render: (value: string[]) => value.join(", ") },
             { title: "等级", dataIndex: "credit_level", width: 80 },
-            { title: "响应时效", dataIndex: "response_eta_hours", width: 100, render: (value: number) => `${value}小时` },
+            { title: "响应时效", dataIndex: "response_eta_hours", width: 100, render: (value: number) => `${value} 小时` },
           ]}
         />
       </Card>

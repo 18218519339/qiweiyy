@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.adapters.mock import MockClassifier, NullAuditStorage, WebhookIMGateway
 from app.adapters.openclaw import OpenClawIngressAdapter, OpenClawLiveGateway
 from app.adapters.wecom import WecomApiClient, WecomCallbackAdapter, WecomDirectGateway
+from app.api.dependencies import require_admin
 from app.api.routes import (
+    auth,
     bot_ops,
     console,
     dashboard,
@@ -15,14 +20,16 @@ from app.api.routes import (
     integrations_openclaw,
     integrations_wecom,
     leads,
+    public,
     rules,
     suppliers,
     system,
     webhooks,
 )
+from app.core.auth import AdminSessionManager
 from app.core.logging import configure_logging
 from app.core.settings import Settings, get_settings
-from app.contracts import FAQEntry, GroupProfile, SupplierProfile
+from app.contracts import FAQEntry, GroupDirectoryEntry, GroupProfile, SupplierProfile
 from app.repositories.memory import MemoryStore
 from app.services.pipeline import MessagePipelineService
 
@@ -39,35 +46,45 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    static_dir = Path(__file__).resolve().parents[1] / "static"
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
     store = MemoryStore(
         suppliers=_build_mock_suppliers(),
         groups=_build_mock_groups(),
+        group_directory_entries=_build_group_directory_entries(),
         faq_entries=_build_mock_faq_entries(),
     )
     audit_storage = NullAuditStorage()
+    wecom_api_client = (
+        WecomApiClient(settings.wecom_corp_id, settings.wecom_secret, settings.wecom_agent_id)
+        if settings.wecom_corp_id and settings.wecom_secret
+        else None
+    )
     pipeline_service = MessagePipelineService(
         store=store,
         classifier=MockClassifier(),
-        im_gateway=_build_im_gateway(settings, audit_storage),
+        im_gateway=_build_im_gateway(settings, audit_storage, store, wecom_api_client),
         audit_storage=audit_storage,
+    )
+    admin_session_manager = AdminSessionManager(
+        username=settings.admin_username,
+        password=settings.admin_password,
+        session_secret=settings.admin_session_secret,
     )
 
     app.state.settings = settings
     app.state.store = store
     app.state.audit_storage = audit_storage
     app.state.pipeline_service = pipeline_service
+    app.state.admin_session_manager = admin_session_manager
     app.state.openclaw_ingress_adapter = OpenClawIngressAdapter(settings.openclaw_shared_secret)
     app.state.wecom_callback_adapter = (
         WecomCallbackAdapter(settings.wecom_token, settings.wecom_aes_key, settings.wecom_corp_id)
         if settings.wecom_token and settings.wecom_aes_key
         else None
     )
-    app.state.wecom_api_client = (
-        WecomApiClient(settings.wecom_corp_id, settings.wecom_secret)
-        if settings.wecom_corp_id and settings.wecom_secret
-        else None
-    )
+    app.state.wecom_api_client = wecom_api_client
     app.state.rule_config = [
         {
             "rule_key": "faq_pricing",
@@ -78,9 +95,11 @@ def create_app() -> FastAPI:
             },
         },
         {
-            "rule_key": "welcome_golden_hour",
+            "rule_key": "customer_welcome_template",
             "rule_group": "bot",
-            "rule_value": {"stages": ["0m", "5m", "30m", "60m"]},
+            "rule_value": {
+                "message": "欢迎添加企业微信。我们整理了当前需求群导航页，您可以按品类查看对应群二维码并扫码进群：{landing_page_url}",
+            },
         },
         {
             "rule_key": "blacklist_external_contact",
@@ -98,19 +117,27 @@ def create_app() -> FastAPI:
     app.include_router(webhooks.router, prefix=api_prefix)
     app.include_router(integrations_openclaw.router, prefix=api_prefix)
     app.include_router(integrations_wecom.router, prefix=api_prefix)
-    app.include_router(leads.router, prefix=api_prefix)
-    app.include_router(events.router, prefix=api_prefix)
-    app.include_router(suppliers.router, prefix=api_prefix)
-    app.include_router(dashboard.router, prefix=api_prefix)
-    app.include_router(bot_ops.router, prefix=api_prefix)
-    app.include_router(rules.router, prefix=api_prefix)
-    app.include_router(system.router, prefix=api_prefix)
+    app.include_router(auth.router, prefix=api_prefix)
+    app.include_router(public.api_router, prefix=api_prefix)
+    app.include_router(leads.router, prefix=api_prefix, dependencies=[Depends(require_admin)])
+    app.include_router(events.router, prefix=api_prefix, dependencies=[Depends(require_admin)])
+    app.include_router(suppliers.router, prefix=api_prefix, dependencies=[Depends(require_admin)])
+    app.include_router(dashboard.router, prefix=api_prefix, dependencies=[Depends(require_admin)])
+    app.include_router(bot_ops.router, prefix=api_prefix, dependencies=[Depends(require_admin)])
+    app.include_router(rules.router, prefix=api_prefix, dependencies=[Depends(require_admin)])
+    app.include_router(system.router, prefix=api_prefix, dependencies=[Depends(require_admin)])
     app.include_router(health.router, prefix=api_prefix)
+    app.include_router(public.page_router)
     app.include_router(console.router)
     return app
 
 
-def _build_im_gateway(settings: Settings, audit_storage: NullAuditStorage):
+def _build_im_gateway(
+    settings: Settings,
+    audit_storage: NullAuditStorage,
+    store: MemoryStore,
+    wecom_api_client: WecomApiClient | None,
+):
     if settings.im_gateway_mode == "openclaw_live":
         return OpenClawLiveGateway(
             base_url=settings.openclaw_base_url,
@@ -120,7 +147,12 @@ def _build_im_gateway(settings: Settings, audit_storage: NullAuditStorage):
             audit_storage=audit_storage,
         )
     if settings.im_gateway_mode == "wecom_direct":
-        return WecomDirectGateway()
+        return WecomDirectGateway(
+            api_client=wecom_api_client,
+            store=store,
+            customer_welcome_enabled=settings.wecom_customer_welcome_enabled,
+            group_mass_enabled=settings.wecom_group_mass_enabled,
+        )
     return WebhookIMGateway()
 
 
@@ -214,6 +246,81 @@ def _build_mock_groups() -> list[GroupProfile]:
             allow_broadcast=False,
             qa_only=True,
             admins=["ops_service_001"],
+        ),
+    ]
+
+
+def _build_group_directory_entries() -> list[GroupDirectoryEntry]:
+    return [
+        GroupDirectoryEntry(
+            entry_id="dir-001",
+            group_name="B端-CPU 服务器处理器需求群",
+            segment="B",
+            category_label="CPU",
+            qr_code_url="/static/group-qr/b-cpu.jpg",
+            sort_order=10,
+            is_enabled=True,
+            notes="适合服务器 CPU、国产 CPU 相关需求。",
+        ),
+        GroupDirectoryEntry(
+            entry_id="dir-002",
+            group_name="B端-GPU 显卡/计算卡需求群",
+            segment="B",
+            category_label="GPU",
+            qr_code_url="/static/group-qr/b-gpu.jpg",
+            sort_order=20,
+            is_enabled=True,
+            notes="适合算力卡、显卡、AI 训练卡相关需求。",
+        ),
+        GroupDirectoryEntry(
+            entry_id="dir-003",
+            group_name="B端-内存 服务器内存需求群",
+            segment="B",
+            category_label="内存",
+            qr_code_url="https://example.com/qr/b-memory.png",
+            sort_order=30,
+            is_enabled=True,
+            notes="适合 ECC、DDR4、DDR5 服务器内存需求。",
+        ),
+        GroupDirectoryEntry(
+            entry_id="dir-004",
+            group_name="B端-整机 服务器/国产整机需求群",
+            segment="B",
+            category_label="整机",
+            qr_code_url="https://example.com/qr/b-server.png",
+            sort_order=40,
+            is_enabled=True,
+            notes="适合服务器整机、国产化整机项目。",
+        ),
+        GroupDirectoryEntry(
+            entry_id="dir-005",
+            group_name="B端-配件 服务器配件群",
+            segment="B",
+            category_label="配件",
+            qr_code_url="https://example.com/qr/b-accessory.png",
+            sort_order=50,
+            is_enabled=True,
+            notes="适合散热、硬盘、网卡、电源等配件需求。",
+        ),
+        GroupDirectoryEntry(
+            entry_id="dir-006",
+            group_name="B端-颗粒 内存颗粒群",
+            segment="B",
+            category_label="颗粒",
+            qr_code_url="https://example.com/qr/b-chip.png",
+            sort_order=60,
+            is_enabled=True,
+            notes="适合内存颗粒、上游芯片需求。",
+        ),
+        GroupDirectoryEntry(
+            entry_id="dir-007",
+            group_name="C端 内存显卡需求群",
+            segment="C",
+            category_label="C端",
+            qr_code_url="https://example.com/qr/c-retail.png",
+            sort_order=70,
+            is_enabled=True,
+            notes="适合个人用户的内存和显卡需求。",
         ),
     ]
 

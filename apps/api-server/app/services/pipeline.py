@@ -13,7 +13,10 @@ from app.contracts import (
     BroadcastTask,
     DashboardSummary,
     EventLog,
+    ExternalContactEvent,
     FAQEntry,
+    GroupDirectoryEntry,
+    GroupDirectoryUpsertRequest,
     GroupProfile,
     InboundMessage,
     LeadMatch,
@@ -21,7 +24,6 @@ from app.contracts import (
     LeadReviewUpdate,
     LeadStatusUpdate,
     MemberEvent,
-    MemberProfile,
     MessageProcessingResult,
     SchedulerRunRequest,
     SupplierProfile,
@@ -112,15 +114,87 @@ class MessagePipelineService:
         self._append_event(event_type, message.source_message_id, {"lead_id": lead.lead_id, "match_count": len(matches)})
         return MessageProcessingResult(lead=lead, bot_action=action, classification=classification, matches=matches)
 
-    def process_member_event(self, event: MemberEvent) -> dict[str, Any]:
-        member = self._upsert_member(event)
-        tasks = self._schedule_welcome_tasks(member, event.occurred_at)
+    def process_member_event(self, event: MemberEvent, *, allow_group_welcome: bool = False) -> dict[str, Any]:
+        if allow_group_welcome:
+            self._append_event(
+                "member_joined",
+                event.source_event_id,
+                {"group_id": event.group_id, "member_id": event.member_id, "scheduled_tasks": 1},
+            )
+            return {"scheduled_tasks": 1, "member_id": event.member_id}
         self._append_event(
-            "member_joined",
+            "ignored_group_welcome_disabled",
             event.source_event_id,
-            {"group_id": event.group_id, "member_id": event.member_id, "scheduled_tasks": len(tasks)},
+            {"group_id": event.group_id, "member_id": event.member_id, "reason": "group_welcome_disabled"},
         )
-        return {"scheduled_tasks": len(tasks), "member_id": member.member_id}
+        return {"scheduled_tasks": 0, "member_id": event.member_id, "reason": "group_welcome_disabled"}
+
+    def process_external_contact_event(self, event: ExternalContactEvent, landing_page_url: str) -> dict[str, Any]:
+        task = WelcomeTask(
+            task_id=f"welcome-{len(self.store.welcome_tasks) + 1:03d}",
+            trigger_type="external_contact",
+            staff_user_id=event.staff_user_id,
+            external_user_id=event.external_user_id,
+            external_user_name=event.external_user_name,
+            message_text=self._build_customer_welcome_message(landing_page_url),
+            landing_page_url=landing_page_url,
+            welcome_code_present=bool(event.welcome_code),
+        )
+        self.store.welcome_tasks.append(task)
+        self._append_event(
+            "external_contact_added",
+            event.source_event_id,
+            {
+                "staff_user_id": event.staff_user_id,
+                "external_user_id": event.external_user_id,
+                "welcome_code_present": bool(event.welcome_code),
+            },
+        )
+
+        action = BotAction(
+            reply_text=task.message_text,
+            target_member_id=event.external_user_id,
+            target_staff_user_id=event.staff_user_id,
+            landing_page_url=landing_page_url,
+            welcome_code=event.welcome_code,
+        )
+        try:
+            self.im_gateway.send_customer_welcome(action)
+        except ValueError as exc:
+            task.status = "failed"
+            task.last_error = str(exc)
+            self._append_event(
+                "customer_welcome_failed",
+                task.task_id,
+                {
+                    "staff_user_id": task.staff_user_id,
+                    "external_user_id": task.external_user_id,
+                    "error": str(exc),
+                },
+            )
+            return {
+                "welcome_task_id": task.task_id,
+                "welcome_status": task.status,
+                "external_user_id": task.external_user_id,
+            }
+
+        task.status = "sent"
+        task.sent_at = event.occurred_at
+        task.last_error = None
+        self._append_event(
+            "customer_welcome_sent",
+            task.task_id,
+            {
+                "staff_user_id": task.staff_user_id,
+                "external_user_id": task.external_user_id,
+                "landing_page_url": landing_page_url,
+            },
+        )
+        return {
+            "welcome_task_id": task.task_id,
+            "welcome_status": task.status,
+            "external_user_id": task.external_user_id,
+        }
 
     def create_broadcast(self, request: BroadcastCreateRequest) -> BroadcastTask:
         lead = self._require_lead(request.lead_id)
@@ -145,11 +219,6 @@ class MessagePipelineService:
 
     def run_due_scheduler(self, request: SchedulerRunRequest) -> dict[str, Any]:
         triggered_count = 0
-        for task in self.store.welcome_tasks:
-            if task.status == "pending" and task.due_at <= request.run_at:
-                self._deliver_welcome_task(task, delivered_at=request.run_at)
-                triggered_count += 1
-
         for task in self.store.broadcast_tasks:
             if task.status == "queued" and task.scheduled_at is not None and task.scheduled_at <= request.run_at:
                 self._deliver_broadcast(task, delivered_at=request.run_at)
@@ -175,6 +244,33 @@ class MessagePipelineService:
 
     def list_welcome_tasks(self) -> list[WelcomeTask]:
         return list(self.store.welcome_tasks)
+
+    def list_group_directory(self) -> list[GroupDirectoryEntry]:
+        return sorted(self.store.group_directory_entries, key=lambda item: (item.sort_order, item.group_name))
+
+    def list_public_group_directory(self) -> list[GroupDirectoryEntry]:
+        return [item for item in self.list_group_directory() if item.is_enabled]
+
+    def create_group_directory_entry(self, payload: GroupDirectoryUpsertRequest) -> GroupDirectoryEntry:
+        entry = GroupDirectoryEntry(
+            entry_id=f"dir-{len(self.store.group_directory_entries) + 1:03d}",
+            **payload.model_dump(),
+        )
+        self.store.group_directory_entries.append(entry)
+        self._append_event("group_directory_created", entry.entry_id, entry.model_dump(mode="json"))
+        return entry
+
+    def update_group_directory_entry(self, entry_id: str, payload: GroupDirectoryUpsertRequest) -> GroupDirectoryEntry:
+        entry = self._require_group_directory_entry(entry_id)
+        for key, value in payload.model_dump().items():
+            setattr(entry, key, value)
+        self._append_event("group_directory_updated", entry.entry_id, entry.model_dump(mode="json"))
+        return entry
+
+    def delete_group_directory_entry(self, entry_id: str) -> None:
+        self._require_group_directory_entry(entry_id)
+        self.store.group_directory_entries = [item for item in self.store.group_directory_entries if item.entry_id != entry_id]
+        self._append_event("group_directory_deleted", entry_id, {"entry_id": entry_id})
 
     def list_broadcasts(self) -> list[BroadcastTask]:
         return list(self.store.broadcast_tasks)
@@ -332,57 +428,13 @@ class MessagePipelineService:
                 return item
         raise KeyError(target_code)
 
-    def _upsert_member(self, event: MemberEvent) -> MemberProfile:
-        for member in self.store.members:
-            if member.member_id == event.member_id and member.group_id == event.group_id:
-                member.member_name = event.member_name
-                member.last_active_at = event.occurred_at
-                return member
-        member = MemberProfile(
-            member_id=event.member_id,
-            member_name=event.member_name,
-            group_id=event.group_id,
-            joined_at=event.occurred_at,
-            tags=["new_member"],
-            collected_profile_template="主营品类/规格/区域/联系方式/是否现货",
-            last_active_at=event.occurred_at,
+    @staticmethod
+    def _build_customer_welcome_message(landing_page_url: str) -> str:
+        return (
+            "欢迎添加企业微信。"
+            "我们整理了当前需求群导航页，您可以按品类查看对应群二维码并扫码进群："
+            f"{landing_page_url}"
         )
-        self.store.members.append(member)
-        return member
-
-    def _schedule_welcome_tasks(self, member: MemberProfile, joined_at: datetime) -> list[WelcomeTask]:
-        template = member.collected_profile_template or "主营品类/规格/区域/联系方式/是否现货"
-        stages: list[tuple[str, timedelta, str]] = [
-            ("welcome", timedelta(minutes=0), f"欢迎 {member.member_name} 加入，请按以下格式回复：{template}"),
-            ("nudge_5m", timedelta(minutes=5), "你可以咨询常见问题、发布需求，或按标准格式提交供应信息。"),
-            ("hot_leads_30m", timedelta(minutes=30), "热门需求速览：本群正在更新 CPU / GPU / 内存 相关需求。"),
-            ("handoff_60m", timedelta(minutes=60), "如果你还未发言，运营专员会在稍后进行人工跟进。"),
-        ]
-        tasks: list[WelcomeTask] = []
-        for stage, delay, message_text in stages:
-            task = WelcomeTask(
-                task_id=f"welcome-{len(self.store.welcome_tasks) + len(tasks) + 1:03d}",
-                member_id=member.member_id,
-                member_name=member.member_name,
-                group_id=member.group_id,
-                stage=stage,
-                due_at=joined_at + delay,
-                message_text=message_text,
-            )
-            tasks.append(task)
-        self.store.welcome_tasks.extend(tasks)
-        return tasks
-
-    def _deliver_welcome_task(self, task: WelcomeTask, delivered_at: datetime) -> None:
-        action = BotAction(
-            reply_text=task.message_text,
-            target_group_id=task.group_id,
-            target_member_id=task.member_id,
-        )
-        self.im_gateway.send_broadcast(action)
-        task.status = "sent"
-        task.sent_at = delivered_at
-        self._append_event("welcome_task_sent", task.task_id, {"stage": task.stage, "member_id": task.member_id})
 
     def _deliver_broadcast(self, task: BroadcastTask, delivered_at: datetime) -> None:
         action = BotAction(broadcast_template=task.markdown, target_group_id=task.group_id)
@@ -429,6 +481,12 @@ class MessagePipelineService:
             if group.group_id == group_id:
                 return group
         raise KeyError(group_id)
+
+    def _require_group_directory_entry(self, entry_id: str) -> GroupDirectoryEntry:
+        for entry in self.store.group_directory_entries:
+            if entry.entry_id == entry_id:
+                return entry
+        raise KeyError(entry_id)
 
     def _generate_lead_id(self, category_code: str, sent_at: datetime, urgency: str) -> str:
         date_code = sent_at.astimezone(timezone.utc).strftime("%y%m%d")

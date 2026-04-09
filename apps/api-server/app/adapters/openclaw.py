@@ -94,7 +94,7 @@ class OpenClawLiveGateway(IMGateway):
         }
         self._post("openclaw_outbound_reply_sent", "openclaw_outbound_reply_failed", "/outbound/reply", payload)
 
-    def send_broadcast(self, action: BotAction) -> None:
+    def send_broadcast(self, action: BotAction) -> dict[str, Any] | None:
         target_group_id = action.target_group_id or ""
         payload = {
             "group_id": target_group_id,
@@ -107,6 +107,22 @@ class OpenClawLiveGateway(IMGateway):
             "/outbound/broadcast",
             payload,
         )
+        return {"status": "sent"}
+
+    def send_customer_welcome(self, action: BotAction) -> dict[str, Any] | None:
+        payload = {
+            "staff_user_id": action.target_staff_user_id,
+            "target_member_id": action.target_member_id,
+            "landing_page_url": action.landing_page_url,
+            "message": action.reply_text or "",
+        }
+        self._post(
+            "openclaw_outbound_customer_welcome_sent",
+            "openclaw_outbound_customer_welcome_failed",
+            "/outbound/customer-welcome",
+            payload,
+        )
+        return {"status": "sent"}
 
     def notify_internal(self, users: list[str], action: BotAction) -> None:
         if not users:

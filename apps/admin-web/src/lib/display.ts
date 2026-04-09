@@ -11,18 +11,25 @@ const leadStatusLabels: Record<string, string> = {
 };
 
 const eventLabels: Record<string, string> = {
-  message_ingested: "消息入库",
+  message_ingested: "消息入站",
   faq_replied: "FAQ 已回复",
   lead_created: "线索已创建",
-  manual_review_queued: "已进入人工复核",
+  manual_review_queued: "进入人工复核",
   blacklist_hit: "命中黑名单",
-  member_joined: "成员入群",
-  welcome_task_sent: "欢迎任务已发送",
+  external_contact_added: "新客户添加事件",
+  customer_welcome_sent: "私聊欢迎已发送",
+  customer_welcome_failed: "私聊欢迎发送失败",
+  ignored_group_welcome_disabled: "群内欢迎已停用",
   broadcast_created: "播报任务已创建",
   broadcast_sent: "播报已发送",
   scheduler_run: "调度已执行",
   lead_reviewed: "线索已复核",
   lead_status_updated: "线索状态已更新",
+  wecom_event_failed: "企微事件处理失败",
+  wecom_event_ignored: "企微事件已忽略",
+  group_directory_created: "群目录已创建",
+  group_directory_updated: "群目录已更新",
+  group_directory_deleted: "群目录已删除",
 };
 
 const healthLabels: Record<string, string> = {
@@ -37,17 +44,15 @@ const scoreLabels: Record<string, string> = {
 };
 
 const stageLabels: Record<string, string> = {
-  welcome: "入群欢迎",
-  nudge_5m: "5分钟提醒",
-  hot_leads_30m: "30分钟热门需求",
-  handoff_60m: "60分钟人工接管",
+  welcome: "欢迎语",
 };
 
 const taskStatusLabels: Record<string, string> = {
   pending: "待执行",
   sent: "已发送",
-  cancelled: "已取消",
-  blocked: "已阻断",
+  failed: "执行失败",
+  ignored: "已忽略",
+  blocked: "已阻塞",
   queued: "排队中",
   draft: "草稿",
   pending_review: "待审核",

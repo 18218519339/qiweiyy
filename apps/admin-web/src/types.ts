@@ -9,6 +9,10 @@ export type LeadStatus =
   | "closed_won"
   | "closed_lost";
 
+export type AdminUser = {
+  username: string;
+};
+
 export type LeadItem = {
   lead_id: string;
   source_message_id: string;
@@ -96,14 +100,29 @@ export type BlacklistHitItem = {
 
 export type WelcomeTaskItem = {
   task_id: string;
-  member_id: string;
-  member_name: string;
-  group_id: string;
-  stage: "welcome" | "nudge_5m" | "hot_leads_30m" | "handoff_60m";
-  due_at: string;
-  status: "pending" | "sent" | "cancelled";
+  trigger_type: "external_contact";
+  staff_user_id: string;
+  external_user_id: string;
+  external_user_name: string;
+  created_at: string;
+  status: "pending" | "sent" | "failed" | "ignored";
   message_text: string;
+  delivery_channel: "wecom_customer_welcome";
+  landing_page_url: string;
+  welcome_code_present: boolean;
+  last_error: string | null;
   sent_at: string | null;
+};
+
+export type GroupDirectoryEntryItem = {
+  entry_id: string;
+  group_name: string;
+  segment: "B" | "C";
+  category_label: string;
+  qr_code_url: string;
+  sort_order: number;
+  is_enabled: boolean;
+  notes: string | null;
 };
 
 export type BroadcastTaskItem = {
@@ -131,7 +150,15 @@ export type SystemConfigItem = {
   api_prefix: string;
   use_mock_adapters: boolean;
   im_gateway_mode: string;
+  active_integration?: string;
   openclaw_enabled: boolean;
   openclaw_base_url: string;
   openclaw_outbound_enabled: boolean;
+  wecom_enabled?: boolean;
+  wecom_callback_configured?: boolean;
+  wecom_customer_welcome_enabled?: boolean;
+  wecom_group_mass_enabled?: boolean;
+  wecom_group_mass_configured?: boolean;
+  wecom_corp_id?: string;
+  wecom_agent_id?: string;
 };

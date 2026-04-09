@@ -1,9 +1,11 @@
 import type {
+  AdminUser,
   BlacklistHitItem,
   BotOpsOverview,
   BroadcastTaskItem,
   DashboardSummary,
   EventItem,
+  GroupDirectoryEntryItem,
   GroupItem,
   LeadItem,
   MatchItem,
@@ -15,6 +17,18 @@ import type {
 const API_BASE = import.meta.env.VITE_API_BASE?.trim();
 const LOCAL_DEV_API_BASES = ["http://127.0.0.1:8000/api/v1", "http://127.0.0.1:8004/api/v1"];
 let resolvedApiBasePromise: Promise<string> | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export class UnauthorizedError extends Error {
+  constructor(message = "Authentication required") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
+
+type RequestOptions = {
+  allowUnauthorized?: boolean;
+};
 
 function normalizeApiBase(apiBase: string): string {
   return apiBase.trim().replace(/\/+$/, "");
@@ -42,6 +56,7 @@ async function probeApiBase(apiBase: string): Promise<boolean> {
   try {
     const response = await fetch(`${apiBase}/health`, {
       cache: "no-store",
+      credentials: "include",
       headers: { Accept: "application/json" },
     });
     return response.ok;
@@ -68,7 +83,13 @@ async function resolveApiBase(): Promise<string> {
   return resolvedApiBasePromise;
 }
 
-async function parseJson<T>(response: Response): Promise<T> {
+async function parseJson<T>(response: Response, options?: RequestOptions): Promise<T> {
+  if (response.status === 401) {
+    if (!options?.allowUnauthorized) {
+      unauthorizedHandler?.();
+    }
+    throw new UnauthorizedError();
+  }
   if (!response.ok) {
     throw new Error(`Request failed: ${response.status}`);
   }
@@ -77,19 +98,50 @@ async function parseJson<T>(response: Response): Promise<T> {
 
 function withDefaultInit(init?: RequestInit): RequestInit {
   const method = init?.method?.toUpperCase() ?? "GET";
+  const baseInit: RequestInit = { credentials: "include", ...init };
   if (method === "GET") {
-    return { cache: "no-store", ...init };
+    return { cache: "no-store", ...baseInit };
   }
-  return init ?? {};
+  return baseInit;
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(path: string, init?: RequestInit, options?: RequestOptions): Promise<T> {
   const apiBase = await resolveApiBase();
-  return parseJson(await fetch(`${apiBase}${path}`, withDefaultInit(init)));
+  return parseJson(await fetch(`${apiBase}${path}`, withDefaultInit(init)), options);
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
 }
 
 export async function fetchHealth(): Promise<{ status: string }> {
   return requestJson("/health");
+}
+
+export async function fetchCurrentAdmin(): Promise<AdminUser> {
+  return requestJson("/auth/me", undefined, { allowUnauthorized: true });
+}
+
+export async function loginAdmin(username: string, password: string): Promise<AdminUser> {
+  return requestJson(
+    "/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    },
+    { allowUnauthorized: true },
+  );
+}
+
+export async function logoutAdmin(): Promise<{ ok: boolean }> {
+  return requestJson(
+    "/auth/logout",
+    {
+      method: "POST",
+    },
+    { allowUnauthorized: true },
+  );
 }
 
 export async function fetchLeads(): Promise<{ items: LeadItem[] }> {
@@ -128,6 +180,10 @@ export async function fetchWelcomeTasks(): Promise<{ items: WelcomeTaskItem[] }>
   return requestJson("/bot-ops/welcome-tasks");
 }
 
+export async function fetchGroupDirectory(): Promise<{ items: GroupDirectoryEntryItem[] }> {
+  return requestJson("/bot-ops/group-directory");
+}
+
 export async function fetchBroadcastTasks(): Promise<{ items: BroadcastTaskItem[] }> {
   return requestJson("/bot-ops/broadcasts");
 }
@@ -146,6 +202,44 @@ export async function runDueScheduler(run_at: string): Promise<{ triggered_count
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ run_at }),
     });
+}
+
+export async function createGroupDirectoryEntry(
+  payload: Omit<GroupDirectoryEntryItem, "entry_id">,
+): Promise<GroupDirectoryEntryItem> {
+  return requestJson("/bot-ops/group-directory", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateGroupDirectoryEntry(
+  entryId: string,
+  payload: Omit<GroupDirectoryEntryItem, "entry_id">,
+): Promise<GroupDirectoryEntryItem> {
+  return requestJson(`/bot-ops/group-directory/${entryId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteGroupDirectoryEntry(entryId: string): Promise<void> {
+  const apiBase = await resolveApiBase();
+  const response = await fetch(`${apiBase}/bot-ops/group-directory/${entryId}`, withDefaultInit({ method: "DELETE" }));
+  if (response.status === 401) {
+    unauthorizedHandler?.();
+    throw new UnauthorizedError();
+  }
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
+  }
+}
+
+export async function getPublicDirectoryPreviewUrl(): Promise<string> {
+  const apiBase = await resolveApiBase();
+  return `${apiBase.replace(/\/api\/v1$/, "")}/directory/groups`;
 }
 
 export async function fetchLeadMatches(leadId: string): Promise<{ items: MatchItem[] }> {

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.adapters.mock import NullAuditStorage
 from app.contracts import BotAction, InboundMessage
 from app.main import create_app
+from conftest import login_admin
 
 
 def _sign(secret: str, payload: dict) -> str:
@@ -90,7 +91,7 @@ def test_openclaw_member_join_event_is_mapped_to_existing_member_pipeline(monkey
     )
 
     assert response.status_code == 202
-    assert response.json()["scheduled_tasks"] == 4
+    assert response.json()["scheduled_tasks"] == 1
     assert response.json()["member_id"] == "member-001"
 
 
@@ -203,6 +204,7 @@ def test_system_config_exposes_gateway_mode(monkeypatch) -> None:
 
     app = create_app()
     client = TestClient(app)
+    login_admin(client)
 
     response = client.get("/api/v1/system/config")
 

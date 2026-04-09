@@ -24,7 +24,7 @@ export default function ReviewWorkbench({ leads, onSubmit }: Props) {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>
-        人工复核台
+        人工复核
       </Typography.Title>
       <Table
         rowKey="lead_id"
@@ -35,7 +35,7 @@ export default function ReviewWorkbench({ leads, onSubmit }: Props) {
         locale={{ emptyText: "暂无待复核线索" }}
       />
       {reviewQueue.slice(0, 1).map((lead) => (
-        <Card key={lead.lead_id} title={`快速复核: ${lead.lead_id}`}>
+        <Card key={lead.lead_id} title={`快速复核 ${lead.lead_id}`}>
           <Form
             layout="vertical"
             initialValues={{

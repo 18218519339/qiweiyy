@@ -19,6 +19,9 @@ def get_system_config(request: Request):
         "openclaw_outbound_enabled": settings.openclaw_outbound_enabled,
         "wecom_enabled": settings.wecom_enabled,
         "wecom_callback_configured": settings.wecom_callback_configured,
+        "wecom_customer_welcome_enabled": settings.wecom_customer_welcome_enabled,
+        "wecom_group_mass_enabled": settings.wecom_group_mass_enabled,
+        "wecom_group_mass_configured": settings.wecom_group_mass_configured,
         "wecom_corp_id": settings.wecom_corp_id,
         "wecom_agent_id": settings.wecom_agent_id,
     }

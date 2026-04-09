@@ -1,6 +1,13 @@
 from datetime import datetime, timezone
 
-from app.contracts import BotAction, ClassificationResult, InboundMessage, LeadRecord
+from app.contracts import (
+    BotAction,
+    ClassificationResult,
+    GroupDirectoryEntry,
+    InboundMessage,
+    LeadRecord,
+    WelcomeTask,
+)
 
 
 def test_inbound_message_contract_accepts_required_fields() -> None:
@@ -54,3 +61,42 @@ def test_lead_record_and_bot_action_contracts() -> None:
 
     assert lead.priority == "A"
     assert action.create_lead is True
+
+
+def test_welcome_task_contract_supports_customer_welcome_delivery_fields() -> None:
+    task = WelcomeTask(
+        task_id="welcome-001",
+        trigger_type="external_contact",
+        staff_user_id="zhangsan",
+        external_user_id="external-001",
+        external_user_name="tester",
+        created_at=datetime(2026, 3, 30, tzinfo=timezone.utc),
+        status="sent",
+        message_text="hello https://example.com/directory/groups",
+        delivery_channel="wecom_customer_welcome",
+        landing_page_url="https://example.com/directory/groups",
+        welcome_code_present=True,
+        last_error=None,
+        sent_at=datetime(2026, 3, 30, 1, tzinfo=timezone.utc),
+    )
+
+    assert task.trigger_type == "external_contact"
+    assert task.status == "sent"
+    assert task.delivery_channel == "wecom_customer_welcome"
+    assert task.welcome_code_present is True
+
+
+def test_group_directory_entry_contract_supports_public_qr_configuration() -> None:
+    entry = GroupDirectoryEntry(
+        entry_id="dir-cpu",
+        group_name="B端-CPU 服务器处理器需求群",
+        segment="B",
+        category_label="CPU",
+        qr_code_url="https://cdn.example.com/qr/cpu.png",
+        sort_order=10,
+        is_enabled=True,
+        notes="适合服务器 CPU 询盘",
+    )
+
+    assert entry.segment == "B"
+    assert entry.qr_code_url.endswith(".png")

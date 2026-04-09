@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
-import { Card, Col, Layout, List, message, Row, Space, Statistic, Tabs, Tag, Typography } from "antd";
+import { Button, Card, Col, Layout, List, Row, Space, Statistic, Tabs, Tag, Typography, message } from "antd";
 import BotOpsWorkbench from "../components/BotOpsWorkbench";
 import LeadBoard from "../components/LeadBoard";
 import MatchWorkbench from "../components/MatchWorkbench";
 import ReviewWorkbench from "../components/ReviewWorkbench";
 import {
+  UnauthorizedError,
   createBroadcastTask,
+  createGroupDirectoryEntry,
+  deleteGroupDirectoryEntry,
   fetchBlacklistHits,
   fetchBotOpsOverview,
   fetchBroadcastTasks,
   fetchDashboardSummary,
   fetchEvents,
+  fetchGroupDirectory,
   fetchGroups,
   fetchHealth,
   fetchLeadMatches,
@@ -18,17 +22,21 @@ import {
   fetchSuppliers,
   fetchSystemConfig,
   fetchWelcomeTasks,
+  getPublicDirectoryPreviewUrl,
   reviewLead,
   runDueScheduler,
+  updateGroupDirectoryEntry,
   updateLeadStatus,
 } from "../lib/api";
-import { formatEventLabel, formatHealth, formatLeadStatus } from "../lib/display";
+import { formatEventLabel, formatHealth, formatLeadStatus, formatTaskStatus } from "../lib/display";
 import type {
+  AdminUser,
   BlacklistHitItem,
   BotOpsOverview,
   BroadcastTaskItem,
   DashboardSummary,
   EventItem,
+  GroupDirectoryEntryItem,
   GroupItem,
   LeadItem,
   MatchItem,
@@ -63,9 +71,17 @@ const initialSystemConfig: SystemConfigItem = {
   api_prefix: "/api/v1",
   use_mock_adapters: true,
   im_gateway_mode: "mock",
+  active_integration: "mock",
   openclaw_enabled: false,
   openclaw_base_url: "",
   openclaw_outbound_enabled: false,
+  wecom_enabled: false,
+  wecom_callback_configured: false,
+  wecom_customer_welcome_enabled: false,
+  wecom_group_mass_enabled: false,
+  wecom_group_mass_configured: false,
+  wecom_corp_id: "",
+  wecom_agent_id: "",
 };
 
 const scrollPanelStyle = {
@@ -74,7 +90,20 @@ const scrollPanelStyle = {
   paddingRight: 8,
 };
 
-export default function Dashboard() {
+type Props = {
+  currentUser: AdminUser;
+  onLogout: () => Promise<void>;
+};
+
+function statusTagColor(status: string): string {
+  if (status === "failed") return "red";
+  if (status === "pending") return "blue";
+  if (status === "sent") return "green";
+  if (status === "ignored") return "default";
+  return "default";
+}
+
+export default function Dashboard({ currentUser, onLogout }: Props) {
   const [health, setHealth] = useState("loading");
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -83,12 +112,15 @@ export default function Dashboard() {
   const [selectedLead, setSelectedLead] = useState<LeadItem | null>(null);
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [groups, setGroups] = useState<GroupItem[]>([]);
+  const [groupDirectory, setGroupDirectory] = useState<GroupDirectoryEntryItem[]>([]);
   const [blacklistHits, setBlacklistHits] = useState<BlacklistHitItem[]>([]);
   const [welcomeTasks, setWelcomeTasks] = useState<WelcomeTaskItem[]>([]);
   const [broadcasts, setBroadcasts] = useState<BroadcastTaskItem[]>([]);
   const [botOpsOverview, setBotOpsOverview] = useState<BotOpsOverview>(initialBotOps);
   const [systemConfig, setSystemConfig] = useState<SystemConfigItem>(initialSystemConfig);
+  const [publicDirectoryPreviewUrl, setPublicDirectoryPreviewUrl] = useState<string | null>(null);
   const [messageApi, contextHolder] = message.useMessage();
+
   const recentEvents = [...events].sort((left, right) => right.created_at.localeCompare(left.created_at)).slice(0, 8);
 
   async function loadDashboard() {
@@ -99,11 +131,13 @@ export default function Dashboard() {
       suppliersData,
       summaryData,
       groupsData,
+      groupDirectoryData,
       blacklistData,
       welcomeData,
       broadcastData,
       botOpsData,
       systemConfigData,
+      previewUrl,
     ] = await Promise.all([
       fetchHealth(),
       fetchLeads(),
@@ -111,11 +145,13 @@ export default function Dashboard() {
       fetchSuppliers(),
       fetchDashboardSummary(),
       fetchGroups(),
+      fetchGroupDirectory(),
       fetchBlacklistHits(),
       fetchWelcomeTasks(),
       fetchBroadcastTasks(),
       fetchBotOpsOverview(),
       fetchSystemConfig(),
+      getPublicDirectoryPreviewUrl(),
     ]);
 
     setHealth(healthData.status);
@@ -124,11 +160,13 @@ export default function Dashboard() {
     setSuppliers(suppliersData.items);
     setSummary(summaryData);
     setGroups(groupsData.items);
+    setGroupDirectory(groupDirectoryData.items);
     setBlacklistHits(blacklistData.items);
     setWelcomeTasks(welcomeData.items);
     setBroadcasts(broadcastData.items);
     setBotOpsOverview(botOpsData);
     setSystemConfig(systemConfigData);
+    setPublicDirectoryPreviewUrl(previewUrl);
 
     if (selectedLead) {
       const refreshedLead = leadsData.items.find((item) => item.lead_id === selectedLead.lead_id) ?? null;
@@ -137,8 +175,12 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
-    void loadDashboard();
-  }, []);
+    void loadDashboard().catch((error) => {
+      if (!(error instanceof UnauthorizedError)) {
+        void messageApi.error("加载后台数据失败，请稍后重试。");
+      }
+    });
+  }, [messageApi]);
 
   async function openMatches(lead: LeadItem) {
     setSelectedLead(lead);
@@ -192,6 +234,24 @@ export default function Dashboard() {
     void messageApi.success(`已执行 ${result.triggered_count} 个到期任务。`);
   }
 
+  async function handleCreateGroupDirectory(payload: Omit<GroupDirectoryEntryItem, "entry_id">) {
+    await createGroupDirectoryEntry(payload);
+    await loadDashboard();
+    void messageApi.success("群入口已创建。");
+  }
+
+  async function handleUpdateGroupDirectory(entryId: string, payload: Omit<GroupDirectoryEntryItem, "entry_id">) {
+    await updateGroupDirectoryEntry(entryId, payload);
+    await loadDashboard();
+    void messageApi.success("群入口已更新。");
+  }
+
+  async function handleDeleteGroupDirectory(entryId: string) {
+    await deleteGroupDirectoryEntry(entryId);
+    await loadDashboard();
+    void messageApi.success("群入口已删除。");
+  }
+
   return (
     <Layout style={{ minHeight: "100vh", background: "#f5f7fa" }}>
       {contextHolder}
@@ -199,7 +259,11 @@ export default function Dashboard() {
         <Typography.Title level={3} style={{ color: "#fff", margin: 0 }}>
           线索与机器人运营控制台
         </Typography.Title>
-        <Tag color={health === "ok" ? "green" : "orange"}>{formatHealth(health)}</Tag>
+        <Space wrap>
+          <Tag color="blue">{currentUser.username}</Tag>
+          <Tag color={health === "ok" ? "green" : "orange"}>{formatHealth(health)}</Tag>
+          <Button onClick={() => void onLogout()}>退出登录</Button>
+        </Space>
       </Header>
       <Content style={{ padding: 24 }}>
         <Space direction="vertical" size="large" style={{ width: "100%" }}>
@@ -237,63 +301,82 @@ export default function Dashboard() {
           </Row>
 
           <Card>
-            <Row gutter={16} align="top">
-              <Col span={10}>
-                <Space direction="vertical" style={{ width: "100%" }}>
-                  <Typography.Text strong>当前运行模式</Typography.Text>
-                  <Space wrap>
-                    <Tag color={systemConfig.im_gateway_mode === "mock" ? "green" : "blue"}>
-                      网关模式: {systemConfig.im_gateway_mode}
-                    </Tag>
-                    <Tag color={systemConfig.use_mock_adapters ? "green" : "gold"}>
-                      {systemConfig.use_mock_adapters ? "Mock 适配器" : "Live 适配器"}
-                    </Tag>
-                    <Tag color={systemConfig.openclaw_enabled ? "gold" : "default"}>
-                      {systemConfig.openclaw_enabled ? "OpenClaw 已开启" : "OpenClaw 已关闭"}
-                    </Tag>
-                    <Tag color={systemConfig.openclaw_outbound_enabled ? "gold" : "default"}>
-                      {systemConfig.openclaw_outbound_enabled ? "OpenClaw 出站开启" : "OpenClaw 出站关闭"}
-                    </Tag>
-                  </Space>
-                  <Typography.Text type="secondary">
-                    环境: {systemConfig.environment} / API: {systemConfig.api_prefix}
-                  </Typography.Text>
-                  <Typography.Text strong>热门品类</Typography.Text>
-                  <Space wrap>
-                    {summary.top_categories.map((item) => (
-                      <Tag key={item.category_code} color="blue">
-                        {item.category_code} {item.count}
-                      </Tag>
-                    ))}
-                    {summary.top_categories.length === 0 ? <Tag>暂无数据</Tag> : null}
-                  </Space>
-                </Space>
-              </Col>
-              <Col span={14}>
-                <Space direction="vertical" style={{ width: "100%" }}>
-                  <Typography.Text strong>最近事件</Typography.Text>
-                  <div style={scrollPanelStyle}>
-                    <List
-                      size="small"
-                      dataSource={recentEvents}
-                      locale={{ emptyText: "暂无事件" }}
-                      renderItem={(event) => (
-                        <List.Item>
-                          <Space direction="vertical" size={2} style={{ width: "100%" }}>
-                            <Space wrap>
-                              <Tag color="blue">{formatEventLabel(event.event_type)}</Tag>
-                              <Typography.Text code>{event.source_message_id}</Typography.Text>
-                            </Space>
-                            <Typography.Text type="secondary">{event.created_at}</Typography.Text>
-                          </Space>
-                        </List.Item>
-                      )}
-                    />
-                  </div>
-                </Space>
-              </Col>
-            </Row>
+            <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+              <Typography.Text strong>当前运行状态</Typography.Text>
+              <Space wrap>
+                <Tag color={systemConfig.im_gateway_mode === "wecom_direct" ? "gold" : "blue"}>网关模式：{systemConfig.im_gateway_mode}</Tag>
+                <Tag color={systemConfig.wecom_enabled ? "green" : "default"}>企微直连：{systemConfig.wecom_enabled ? "已开启" : "已关闭"}</Tag>
+                <Tag color={systemConfig.wecom_customer_welcome_enabled ? "green" : "default"}>
+                  客户私聊欢迎：{systemConfig.wecom_customer_welcome_enabled ? "已开启" : "已关闭"}
+                </Tag>
+                <Tag color={systemConfig.wecom_group_mass_enabled ? "green" : "default"}>
+                  需求播报群发：{systemConfig.wecom_group_mass_enabled ? "已开启" : "已关闭"}
+                </Tag>
+                <Tag color={systemConfig.use_mock_adapters ? "default" : "blue"}>
+                  {systemConfig.use_mock_adapters ? "Mock 适配器" : "真实适配器"}
+                </Tag>
+              </Space>
+              <Typography.Text type="secondary">
+                环境：{systemConfig.environment} / API：{systemConfig.api_prefix}
+              </Typography.Text>
+              {systemConfig.im_gateway_mode === "wecom_direct" ? (
+                <Typography.Text type="secondary">
+                  当前欢迎链路已经改为“新客户添加后立即私聊欢迎”，群内新人欢迎已停用。
+                </Typography.Text>
+              ) : null}
+            </Space>
           </Card>
+
+          <Row gutter={16} align="top">
+            <Col span={12}>
+              <Card title="最近事件">
+                <div style={scrollPanelStyle}>
+                  <List
+                    dataSource={recentEvents}
+                    locale={{ emptyText: "暂无事件" }}
+                    renderItem={(item) => (
+                      <List.Item>
+                        <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                          <Space wrap>
+                            <Typography.Text strong>{formatEventLabel(item.event_type)}</Typography.Text>
+                            {"status" in item.detail && typeof item.detail.status === "string" ? (
+                              <Tag color={statusTagColor(item.detail.status)}>{formatTaskStatus(item.detail.status)}</Tag>
+                            ) : null}
+                          </Space>
+                          <Typography.Text type="secondary">{item.created_at}</Typography.Text>
+                          <Typography.Text type="secondary">{JSON.stringify(item.detail)}</Typography.Text>
+                        </Space>
+                      </List.Item>
+                    )}
+                  />
+                </div>
+              </Card>
+            </Col>
+            <Col span={12}>
+              <Card title="欢迎任务观察">
+                <div style={scrollPanelStyle}>
+                  <List
+                    dataSource={[...welcomeTasks].sort((left, right) => right.created_at.localeCompare(left.created_at)).slice(0, 6)}
+                    locale={{ emptyText: "暂无欢迎任务" }}
+                    renderItem={(item) => (
+                      <List.Item>
+                        <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                          <Space wrap>
+                            <Typography.Text strong>{item.external_user_name}</Typography.Text>
+                            <Tag color={statusTagColor(item.status)}>{formatTaskStatus(item.status)}</Tag>
+                          </Space>
+                          <Typography.Text type="secondary">员工 ID：{item.staff_user_id}</Typography.Text>
+                          <Typography.Text type="secondary">客户 ID：{item.external_user_id}</Typography.Text>
+                          <Typography.Text type="secondary">欢迎码：{item.welcome_code_present ? "已获取" : "缺失"}</Typography.Text>
+                          {item.last_error ? <Typography.Text type="danger">失败原因：{item.last_error}</Typography.Text> : null}
+                        </Space>
+                      </List.Item>
+                    )}
+                  />
+                </div>
+              </Card>
+            </Col>
+          </Row>
 
           <Tabs
             items={[
@@ -314,17 +397,22 @@ export default function Dashboard() {
               },
               {
                 key: "bot-ops",
-                label: "机器人运营",
+                label: "机器人运营台",
                 children: (
                   <BotOpsWorkbench
                     overview={botOpsOverview}
                     leads={leads}
                     groups={groups}
+                    groupDirectory={groupDirectory}
                     blacklistHits={blacklistHits}
                     welcomeTasks={welcomeTasks}
                     broadcasts={broadcasts}
+                    publicDirectoryPreviewUrl={publicDirectoryPreviewUrl}
                     onCreateBroadcast={handleCreateBroadcast}
                     onRunScheduler={handleRunScheduler}
+                    onCreateGroupDirectory={handleCreateGroupDirectory}
+                    onUpdateGroupDirectory={handleUpdateGroupDirectory}
+                    onDeleteGroupDirectory={handleDeleteGroupDirectory}
                   />
                 ),
               },

@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import os
 import struct
-from datetime import datetime, timezone
 from urllib.request import ProxyHandler
 from xml.etree import ElementTree as ET
 
@@ -13,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.wecom import WecomApiClient
 from app.main import create_app
+from conftest import login_admin
 
 
 TOKEN = "unit-test-token"
@@ -45,11 +44,37 @@ def _signature(token: str, timestamp: str, nonce: str, encrypted: str) -> str:
 def _configure_wecom(monkeypatch) -> None:
     monkeypatch.setenv("IM_GATEWAY_MODE", "wecom_direct")
     monkeypatch.setenv("WECOM_ENABLED", "true")
+    monkeypatch.setenv("WECOM_CUSTOMER_WELCOME_ENABLED", "true")
+    monkeypatch.setenv("WECOM_GROUP_MASS_ENABLED", "true")
     monkeypatch.setenv("WECOM_CORP_ID", CORP_ID)
     monkeypatch.setenv("WECOM_AGENT_ID", "1000002")
     monkeypatch.setenv("WECOM_SECRET", "secret")
     monkeypatch.setenv("WECOM_TOKEN", TOKEN)
     monkeypatch.setenv("WECOM_AES_KEY", AES_KEY)
+
+
+def _external_contact_plaintext_xml(
+    *,
+    create_time: str = "1712560000",
+    staff_user_id: str = "zhangsan",
+    external_user_id: str = "wm-test-external-001",
+    state: str = "qr_cpu",
+    welcome_code: str | None = "welcome-code-001",
+) -> str:
+    welcome_code_node = f"<WelcomeCode><![CDATA[{welcome_code}]]></WelcomeCode>" if welcome_code is not None else ""
+    return f"""
+<xml>
+  <ToUserName><![CDATA[{CORP_ID}]]></ToUserName>
+  <CreateTime>{create_time}</CreateTime>
+  <MsgType><![CDATA[event]]></MsgType>
+  <Event><![CDATA[change_external_contact]]></Event>
+  <ChangeType><![CDATA[add_external_contact]]></ChangeType>
+  <UserID><![CDATA[{staff_user_id}]]></UserID>
+  <ExternalUserID><![CDATA[{external_user_id}]]></ExternalUserID>
+  <State><![CDATA[{state}]]></State>
+  {welcome_code_node}
+</xml>
+""".strip()
 
 
 def _member_join_plaintext_xml(
@@ -102,25 +127,15 @@ def test_wecom_callback_get_decrypts_echostr_and_returns_plain_text(monkeypatch)
     assert response.text == "hello-wecom"
 
 
-def test_wecom_callback_post_member_join_maps_to_existing_member_pipeline(monkeypatch) -> None:
+def test_wecom_callback_processes_add_external_contact_and_sends_customer_welcome(monkeypatch) -> None:
     _configure_wecom(monkeypatch)
     app = create_app()
-    app.state.wecom_api_client.get_group_chat = lambda chat_id: {
-        "chat_id": chat_id,
-        "member_list": [
-            {
-                "type": 2,
-                "unionid": "union-001",
-                "name": "External Supplier",
-                "group_nickname": "Supplier A",
-                "join_time": 1712560000,
-            }
-        ],
-    }
+    captured: dict[str, str] = {}
+    app.state.wecom_api_client.send_customer_welcome = lambda **kwargs: captured.update(kwargs) or {"errcode": 0}
     client = TestClient(app)
     timestamp = "1712560000"
     nonce = "nonce-002"
-    encrypted = _encrypt_plaintext(_member_join_plaintext_xml())
+    encrypted = _encrypt_plaintext(_external_contact_plaintext_xml())
 
     response = client.post(
         "/api/v1/integrations/wecom/callback",
@@ -132,16 +147,28 @@ def test_wecom_callback_post_member_join_maps_to_existing_member_pipeline(monkey
         content=_encrypted_callback_xml(encrypted),
         headers={"content-type": "application/xml"},
     )
+    login_admin(client)
     welcome_tasks = client.get("/api/v1/bot-ops/welcome-tasks")
     events = client.get("/api/v1/events")
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "processed"
-    assert payload["scheduled_tasks"] == 4
-    assert payload["member_id"] == "union-001"
-    assert len(welcome_tasks.json()["items"]) == 4
-    assert any(item["event_type"] == "member_joined" for item in events.json()["items"])
+    assert payload["welcome_status"] == "sent"
+    assert payload["external_user_id"] == "wm-test-external-001"
+    assert captured["welcome_code"] == "welcome-code-001"
+    assert "/directory/groups" in captured["text_content"]
+    task = welcome_tasks.json()["items"][0]
+    assert task["trigger_type"] == "external_contact"
+    assert task["staff_user_id"] == "zhangsan"
+    assert task["external_user_id"] == "wm-test-external-001"
+    assert task["delivery_channel"] == "wecom_customer_welcome"
+    assert task["landing_page_url"].endswith("/directory/groups")
+    assert task["status"] == "sent"
+    assert task["welcome_code_present"] is True
+    assert task["sent_at"] is not None
+    assert any(item["event_type"] == "external_contact_added" for item in events.json()["items"])
+    assert any(item["event_type"] == "customer_welcome_sent" for item in events.json()["items"])
 
 
 def test_wecom_callback_rejects_invalid_signature(monkeypatch) -> None:
@@ -163,57 +190,14 @@ def test_wecom_callback_rejects_invalid_signature(monkeypatch) -> None:
     assert response.json()["detail"] == "invalid wecom signature"
 
 
-def test_wecom_callback_ignores_unsupported_customer_contact_events(monkeypatch) -> None:
+def test_wecom_callback_is_idempotent_for_duplicate_external_contact_events(monkeypatch) -> None:
     _configure_wecom(monkeypatch)
     app = create_app()
+    app.state.wecom_api_client.send_customer_welcome = lambda **kwargs: {"errcode": 0}
     client = TestClient(app)
     timestamp = "1712560000"
     nonce = "nonce-004"
-    plaintext = f"""
-<xml>
-  <ToUserName><![CDATA[{CORP_ID}]]></ToUserName>
-  <CreateTime>1712560001</CreateTime>
-  <MsgType><![CDATA[event]]></MsgType>
-  <Event><![CDATA[change_external_contact]]></Event>
-  <ChangeType><![CDATA[add_external_contact]]></ChangeType>
-</xml>
-""".strip()
-    encrypted = _encrypt_plaintext(plaintext)
-
-    response = client.post(
-        "/api/v1/integrations/wecom/callback",
-        params={
-            "msg_signature": _signature(TOKEN, timestamp, nonce, encrypted),
-            "timestamp": timestamp,
-            "nonce": nonce,
-        },
-        content=_encrypted_callback_xml(encrypted),
-        headers={"content-type": "application/xml"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "ignored"
-
-
-def test_wecom_callback_is_idempotent_for_duplicate_member_events(monkeypatch) -> None:
-    _configure_wecom(monkeypatch)
-    app = create_app()
-    app.state.wecom_api_client.get_group_chat = lambda chat_id: {
-        "chat_id": chat_id,
-        "member_list": [
-            {
-                "type": 2,
-                "unionid": "union-001",
-                "name": "External Supplier",
-                "group_nickname": "Supplier A",
-                "join_time": 1712560020,
-            }
-        ],
-    }
-    client = TestClient(app)
-    timestamp = "1712560000"
-    nonce = "nonce-005"
-    encrypted = _encrypt_plaintext(_member_join_plaintext_xml(create_time="1712560020"))
+    encrypted = _encrypt_plaintext(_external_contact_plaintext_xml(create_time="1712560020"))
 
     first_response = client.post(
         "/api/v1/integrations/wecom/callback",
@@ -235,40 +219,70 @@ def test_wecom_callback_is_idempotent_for_duplicate_member_events(monkeypatch) -
         content=_encrypted_callback_xml(encrypted),
         headers={"content-type": "application/xml"},
     )
+    login_admin(client)
     welcome_tasks = client.get("/api/v1/bot-ops/welcome-tasks")
 
     assert first_response.status_code == 200
     assert second_response.status_code == 200
     assert second_response.json()["status"] == "duplicate"
-    assert len(welcome_tasks.json()["items"]) == 4
+    assert len(welcome_tasks.json()["items"]) == 1
 
 
-def test_wecom_callback_initial_add_member_uses_latest_member_count(monkeypatch) -> None:
+def test_wecom_callback_readded_customer_creates_second_welcome_task(monkeypatch) -> None:
     _configure_wecom(monkeypatch)
     app = create_app()
-    app.state.wecom_api_client.get_group_chat = lambda chat_id: {
-        "chat_id": chat_id,
-        "member_list": [
-            {
-                "type": 2,
-                "unionid": "union-old",
-                "name": "Old Member",
-                "group_nickname": "Old",
-                "join_time": 1712559000,
-            },
-            {
-                "type": 2,
-                "unionid": "union-new",
-                "name": "New Member",
-                "group_nickname": "New",
-                "join_time": 1712560030,
-            },
-        ],
-    }
+    call_count = {"count": 0}
+
+    def _send_customer_welcome(**kwargs):
+        call_count["count"] += 1
+        return {"errcode": 0}
+
+    app.state.wecom_api_client.send_customer_welcome = _send_customer_welcome
+    client = TestClient(app)
+    timestamp = "1712560000"
+    nonce = "nonce-005"
+    first = _encrypt_plaintext(_external_contact_plaintext_xml(create_time="1712560100", welcome_code="welcome-code-101"))
+    second = _encrypt_plaintext(_external_contact_plaintext_xml(create_time="1712560200", welcome_code="welcome-code-201"))
+
+    first_response = client.post(
+        "/api/v1/integrations/wecom/callback",
+        params={
+            "msg_signature": _signature(TOKEN, timestamp, nonce, first),
+            "timestamp": timestamp,
+            "nonce": nonce,
+        },
+        content=_encrypted_callback_xml(first),
+        headers={"content-type": "application/xml"},
+    )
+    second_response = client.post(
+        "/api/v1/integrations/wecom/callback",
+        params={
+            "msg_signature": _signature(TOKEN, timestamp, nonce, second),
+            "timestamp": timestamp,
+            "nonce": nonce,
+        },
+        content=_encrypted_callback_xml(second),
+        headers={"content-type": "application/xml"},
+    )
+    login_admin(client)
+    welcome_tasks = client.get("/api/v1/bot-ops/welcome-tasks")
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+    assert second_response.json()["status"] == "processed"
+    assert call_count["count"] == 2
+    assert len(welcome_tasks.json()["items"]) == 2
+    assert all(item["status"] == "sent" for item in welcome_tasks.json()["items"])
+
+
+def test_wecom_callback_marks_task_failed_when_welcome_code_missing(monkeypatch) -> None:
+    _configure_wecom(monkeypatch)
+    app = create_app()
+    app.state.wecom_api_client.send_customer_welcome = lambda **kwargs: {"errcode": 0}
     client = TestClient(app)
     timestamp = "1712560000"
     nonce = "nonce-006"
-    encrypted = _encrypt_plaintext(_member_join_plaintext_xml(create_time="1712560030", mem_change_cnt="1"))
+    encrypted = _encrypt_plaintext(_external_contact_plaintext_xml(welcome_code=None))
 
     response = client.post(
         "/api/v1/integrations/wecom/callback",
@@ -280,18 +294,53 @@ def test_wecom_callback_initial_add_member_uses_latest_member_count(monkeypatch)
         content=_encrypted_callback_xml(encrypted),
         headers={"content-type": "application/xml"},
     )
+    login_admin(client)
     welcome_tasks = client.get("/api/v1/bot-ops/welcome-tasks")
+    events = client.get("/api/v1/events")
 
     assert response.status_code == 200
-    assert response.json()["status"] == "processed"
-    assert response.json()["member_id"] == "union-new"
-    assert len(welcome_tasks.json()["items"]) == 4
+    assert response.json()["welcome_status"] == "failed"
+    task = welcome_tasks.json()["items"][0]
+    assert task["status"] == "failed"
+    assert task["welcome_code_present"] is False
+    assert "welcome_code" in task["last_error"]
+    assert any(item["event_type"] == "customer_welcome_failed" for item in events.json()["items"])
 
 
-def test_system_config_exposes_wecom_gateway_mode(monkeypatch) -> None:
+def test_wecom_callback_ignores_group_join_events_after_group_welcome_is_disabled(monkeypatch) -> None:
     _configure_wecom(monkeypatch)
     app = create_app()
     client = TestClient(app)
+    timestamp = "1712560000"
+    nonce = "nonce-007"
+    encrypted = _encrypt_plaintext(_member_join_plaintext_xml())
+
+    response = client.post(
+        "/api/v1/integrations/wecom/callback",
+        params={
+            "msg_signature": _signature(TOKEN, timestamp, nonce, encrypted),
+            "timestamp": timestamp,
+            "nonce": nonce,
+        },
+        content=_encrypted_callback_xml(encrypted),
+        headers={"content-type": "application/xml"},
+    )
+    login_admin(client)
+    welcome_tasks = client.get("/api/v1/bot-ops/welcome-tasks")
+    events = client.get("/api/v1/events")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ignored"
+    assert response.json()["reason"] == "group_welcome_disabled"
+    assert welcome_tasks.json()["items"] == []
+    assert any(item["event_type"] == "ignored_group_welcome_disabled" for item in events.json()["items"])
+
+
+def test_system_config_exposes_wecom_customer_welcome_mode(monkeypatch) -> None:
+    _configure_wecom(monkeypatch)
+    app = create_app()
+    client = TestClient(app)
+    login_admin(client)
 
     response = client.get("/api/v1/system/config")
 
@@ -300,6 +349,7 @@ def test_system_config_exposes_wecom_gateway_mode(monkeypatch) -> None:
     assert payload["im_gateway_mode"] == "wecom_direct"
     assert payload["wecom_enabled"] is True
     assert payload["wecom_callback_configured"] is True
+    assert payload["wecom_customer_welcome_enabled"] is True
     assert payload["active_integration"] == "wecom_direct"
 
 
