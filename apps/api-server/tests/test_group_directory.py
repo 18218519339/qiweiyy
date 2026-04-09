@@ -13,26 +13,26 @@ def test_group_directory_admin_crud_and_public_listing() -> None:
     create_response = client.post(
         "/api/v1/bot-ops/group-directory",
         json={
-            "group_name": "测试-C端显卡群",
+            "group_name": "test-c-segment-gpu-group",
             "segment": "C",
             "category_label": "GPU",
             "qr_code_url": "https://cdn.example.com/qr/c-gpu.png",
             "sort_order": 90,
             "is_enabled": True,
-            "notes": "测试新增",
+            "notes": "create",
         },
     )
     created_entry = create_response.json()
     update_response = client.put(
         f"/api/v1/bot-ops/group-directory/{created_entry['entry_id']}",
         json={
-            "group_name": "测试-C端显卡群",
+            "group_name": "test-c-segment-gpu-group",
             "segment": "C",
             "category_label": "GPU",
             "qr_code_url": "https://cdn.example.com/qr/c-gpu-v2.png",
             "sort_order": 5,
             "is_enabled": False,
-            "notes": "更新后停用",
+            "notes": "updated-disabled",
         },
     )
     public_response = client.get("/api/v1/public/group-directory")
@@ -54,7 +54,7 @@ def test_group_directory_admin_crud_and_public_listing() -> None:
     assert all(item["entry_id"] != created_entry["entry_id"] for item in final_list_response.json()["items"])
 
 
-def test_public_group_directory_page_renders_enabled_entries_only() -> None:
+def test_public_group_directory_page_renders_link_list_without_qr_images() -> None:
     app = create_app()
     client = TestClient(app)
 
@@ -62,7 +62,46 @@ def test_public_group_directory_page_renders_enabled_entries_only() -> None:
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert "需求群导航" in response.text
-    assert "B端需求群" in response.text
-    assert "C端需求群" in response.text
-    assert "服务器处理器需求群" in response.text
+    assert "/directory/groups/dir-001" in response.text
+    assert "/directory/groups/dir-002" in response.text
+    assert '<img src="/static/group-qr/b-cpu.jpg"' not in response.text
+    assert '<img src="/static/group-qr/b-gpu.jpg"' not in response.text
+
+
+def test_public_group_directory_detail_page_renders_single_enabled_entry() -> None:
+    app = create_app()
+    client = TestClient(app)
+
+    response = client.get("/directory/groups/dir-001")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "/static/group-qr/b-cpu.jpg" in response.text
+    assert 'href="/directory/groups"' in response.text
+    assert "/static/group-qr/b-gpu.jpg" not in response.text
+
+
+def test_public_group_directory_detail_page_returns_404_for_missing_or_disabled_entry() -> None:
+    app = create_app()
+    client = TestClient(app)
+    login_admin(client)
+
+    create_response = client.post(
+        "/api/v1/bot-ops/group-directory",
+        json={
+            "group_name": "disabled-b-segment-group",
+            "segment": "B",
+            "category_label": "CPU",
+            "qr_code_url": "https://cdn.example.com/qr/b-disabled.png",
+            "sort_order": 120,
+            "is_enabled": False,
+            "notes": "disabled",
+        },
+    )
+
+    missing_response = client.get("/directory/groups/not-found")
+    disabled_response = client.get(f"/directory/groups/{create_response.json()['entry_id']}")
+
+    assert create_response.status_code == 201
+    assert missing_response.status_code == 404
+    assert disabled_response.status_code == 404

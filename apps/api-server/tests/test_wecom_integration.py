@@ -158,6 +158,7 @@ def test_wecom_callback_processes_add_external_contact_and_sends_customer_welcom
     assert payload["external_user_id"] == "wm-test-external-001"
     assert captured["welcome_code"] == "welcome-code-001"
     assert "/directory/groups" in captured["text_content"]
+    assert "点击群名称查看对应二维码" in captured["text_content"]
     task = welcome_tasks.json()["items"][0]
     assert task["trigger_type"] == "external_contact"
     assert task["staff_user_id"] == "zhangsan"

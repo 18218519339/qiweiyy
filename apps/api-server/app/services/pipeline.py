@@ -251,6 +251,12 @@ class MessagePipelineService:
     def list_public_group_directory(self) -> list[GroupDirectoryEntry]:
         return [item for item in self.list_group_directory() if item.is_enabled]
 
+    def get_public_group_directory_entry(self, entry_id: str) -> GroupDirectoryEntry:
+        for item in self.list_public_group_directory():
+            if item.entry_id == entry_id:
+                return item
+        raise KeyError(entry_id)
+
     def create_group_directory_entry(self, payload: GroupDirectoryUpsertRequest) -> GroupDirectoryEntry:
         entry = GroupDirectoryEntry(
             entry_id=f"dir-{len(self.store.group_directory_entries) + 1:03d}",
@@ -430,6 +436,11 @@ class MessagePipelineService:
 
     @staticmethod
     def _build_customer_welcome_message(landing_page_url: str) -> str:
+        return (
+            "欢迎添加企业微信。"
+            "我们整理了当前需求群导航页，您可以点击群名称查看对应二维码并扫码进群："
+            f"{landing_page_url}"
+        )
         return (
             "欢迎添加企业微信。"
             "我们整理了当前需求群导航页，您可以按品类查看对应群二维码并扫码进群："
