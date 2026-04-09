@@ -66,6 +66,9 @@ def test_public_group_directory_page_renders_link_list_without_qr_images() -> No
     assert "/directory/groups/dir-002" in response.text
     assert '<img src="/static/group-qr/b-cpu.jpg"' not in response.text
     assert '<img src="/static/group-qr/b-gpu.jpg"' not in response.text
+    assert 'class="group-link-icon"' in response.text
+    assert 'class="group-link-copy"' in response.text
+    assert 'class="group-link-arrow"' in response.text
 
 
 def test_public_group_directory_detail_page_renders_single_enabled_entry() -> None:

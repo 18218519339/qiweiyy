@@ -28,30 +28,35 @@ def render_group_directory_page(request: Request):
     def render_links(segment_items):
         if not segment_items:
             return '<div class="empty">暂未开放该分组入口</div>'
-        return "".join(
-            (
+        rendered_items: list[str] = []
+        for item in segment_items:
+            icon_text = (item.category_label or item.segment)[:2].upper()
+            rendered_items.append(
                 '<a class="group-link" href="'
                 f'{escape(request.app.url_path_for("render_group_directory_entry_page", entry_id=item.entry_id))}'
                 '">'
+                f'<span class="group-link-icon">{escape(icon_text)}</span>'
+                '<span class="group-link-copy">'
                 f'<span class="group-link-title">{escape(item.group_name)}</span>'
-                f'<span class="group-link-meta">{escape(item.category_label)}</span>'
+                '<span class="group-link-hint">点击查看群二维码</span>'
+                "</span>"
+                '<span class="group-link-arrow" aria-hidden="true">›</span>'
                 "</a>"
             )
-            for item in segment_items
-        )
+        return "".join(rendered_items)
 
     body = (
-        '<section class="hero">'
+        '<section class="hero hero-list">'
         "<h1>需求群导航</h1>"
         "<p>请先选择需求方向，再进入对应二维码页面扫码进群。</p>"
         "</section>"
         '<section class="list-section">'
         '<div class="section-title"><span>B</span><h2>B端需求群</h2></div>'
-        f'<div class="link-list">{render_links(grouped["B"])}</div>'
+        f'<div class="section-shell"><div class="link-list">{render_links(grouped["B"])}</div></div>'
         "</section>"
         '<section class="list-section">'
         '<div class="section-title"><span>C</span><h2>C端需求群</h2></div>'
-        f'<div class="link-list">{render_links(grouped["C"])}</div>'
+        f'<div class="section-shell"><div class="link-list">{render_links(grouped["C"])}</div></div>'
         "</section>"
     )
     return HTMLResponse(_render_page("需求群导航", body))
@@ -128,6 +133,10 @@ def _render_page(title: str, body: str) -> str:
       .hero.compact {{
         padding-bottom: 18px;
       }}
+      .hero-list {{
+        padding-top: 20px;
+        padding-bottom: 20px;
+      }}
       .hero h1 {{
         margin: 0;
         font-size: clamp(28px, 6vw, 42px);
@@ -157,6 +166,13 @@ def _render_page(title: str, body: str) -> str:
       .qr-shell {{
         margin-top: 18px;
       }}
+      .section-shell {{
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        background: var(--panel);
+        box-shadow: 0 12px 30px rgba(24, 37, 34, 0.06);
+      }}
       .section-title {{
         display: flex;
         align-items: center;
@@ -180,34 +196,53 @@ def _render_page(title: str, body: str) -> str:
       }}
       .link-list {{
         display: grid;
-        gap: 12px;
       }}
       .group-link {{
-        display: flex;
+        display: grid;
+        grid-template-columns: auto 1fr auto;
         align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        padding: 18px 18px;
-        border-radius: 22px;
-        border: 1px solid var(--line);
-        background: var(--panel);
-        box-shadow: 0 10px 28px rgba(24, 37, 34, 0.06);
+        gap: 14px;
+        min-height: 78px;
+        padding: 14px 16px;
+        border-bottom: 1px solid rgba(27, 30, 31, 0.06);
         color: inherit;
         text-decoration: none;
+      }}
+      .group-link:last-child {{
+        border-bottom: 0;
+      }}
+      .group-link-icon {{
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        background: linear-gradient(180deg, #dcf6e9 0%, #cdeedf 100%);
+        color: var(--accent);
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+      }}
+      .group-link-copy {{
+        display: grid;
+        gap: 4px;
+        min-width: 0;
       }}
       .group-link-title {{
         font-size: 17px;
         font-weight: 700;
         line-height: 1.45;
       }}
-      .group-link-meta {{
-        flex: 0 0 auto;
-        padding: 6px 10px;
-        border-radius: 999px;
-        background: #eef6f2;
-        color: var(--accent);
-        font-size: 12px;
-        font-weight: 700;
+      .group-link-hint {{
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }}
+      .group-link-arrow {{
+        color: #a3aba8;
+        font-size: 22px;
+        line-height: 1;
       }}
       .qr-card {{
         background: var(--panel);
