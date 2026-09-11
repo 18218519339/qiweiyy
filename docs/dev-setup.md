@@ -97,7 +97,7 @@ docker compose up -d
 
 ## 环境变量
 
-复制 [infra/env.example](C:/Users/Admin/Desktop/qiweikaifa/project-foundation/infra/env.example) 为本地 `.env` 或本地环境变量来源文件，再按需要覆盖数据库、Redis、API 地址和 OpenClaw 配置。
+复制 [infra/env.example](../infra/env.example) 为本地 `.env` 或本地环境变量来源文件，再按需要覆盖数据库、Redis、API 地址和 OpenClaw 配置。
 
 ## OpenClaw Live 启动方式
 
@@ -129,4 +129,3 @@ python -m uvicorn app.main:app --port 8003
 - `im_gateway_mode = openclaw_live`
 - `openclaw_enabled = true`
 
-更多真实联调步骤见 [openclaw-live-runbook.md](C:/Users/Admin/Desktop/qiweikaifa/project-foundation/docs/openclaw-live-runbook.md)。

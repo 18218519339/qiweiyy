@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "project-foundation-api"
 version = "0.1.0"
-description = "MVP foundation backend for the 招财猫-企微 project"
+description = "MVP foundation backend for the WeCom business application"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115,<1.0",
