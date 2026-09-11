@@ -23,6 +23,7 @@ project-foundation/
     adapters/
   infra/
   docs/
+    images/      # README 界面截图
   scripts/
 ```
 
@@ -34,6 +35,34 @@ project-foundation/
 - 契约 schema 与示例 payload
 - Docker Compose 本地基础设施占位
 - Windows `cmd` 启动脚本与 `doctor.cmd` 预检
+
+## 界面预览
+
+以下截图取自 `apps/admin-web` 运营后台的本地 `mock` 环境。
+
+<p align="center">
+  <img src="docs/images/screenshot-workbench.png" width="880" alt="运营总览 - 今日工作台">
+</p>
+
+<p align="center">
+  <sub><b>运营总览 · 今日工作台</b>：顶部五个核心指标卡（线索总数、待分配、报价中、已成交、供应商数），下方为今日待处理、欢迎任务观察与最近关键事件流。</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshot-bot-ops.png" width="880" alt="机器人运营">
+</p>
+
+<p align="center">
+  <sub><b>机器人运营</b>：FAQ 条目、活跃播报群、待审黑名单、已发播报、待处理欢迎任务五项指标；需求播报支持按线索选群组并定时发送，下方是播报群矩阵与播报记录。</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshot-system-readiness.png" width="880" alt="系统状态 - 企微与会话存档 readiness">
+</p>
+
+<p align="center">
+  <sub><b>系统状态 · 企微与会话存档 readiness</b>：集中检查运行环境、API 前缀、网关模式、企微直连、客户欢迎语、企微群发、会话存档模式、SDK DLL 与真实拉取等就绪项。</sub>
+</p>
 
 ## Windows 启动方式
 
